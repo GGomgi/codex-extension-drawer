@@ -64,6 +64,33 @@ function activate(ctx) {
               : minutes < 1440
                 ? Math.floor(minutes / 60) + "시간"
                 : Math.floor(minutes / 1440) + "일";
+        if (v.workspace.getConfiguration("shelfKR").get("contextUsage")) {
+          const c = r.context;
+          item.description =
+            (c ? c.percent + "% 사용" : "—") + " · " + item.description;
+          item.tooltip +=
+            "\n" +
+            (c
+              ? "마지막 컨텍스트 " +
+                c.used.toLocaleString() +
+                " / " +
+                c.max.toLocaleString() +
+                " 토큰"
+              : "컨텍스트 기록 없음");
+          if (c)
+            item.iconPath = new v.ThemeIcon(
+              pinned ? "pinned" : "comment",
+              new v.ThemeColor(
+                c.percent >= 90
+                  ? "errorForeground"
+                  : c.percent >= 75
+                    ? "editorWarning.foreground"
+                    : c.percent >= 50
+                      ? "charts.blue"
+                      : "charts.green",
+              ),
+            );
+        }
       }
       return item;
     },
@@ -72,6 +99,16 @@ function activate(ctx) {
     treeDataProvider: provider,
     showCollapseAll: true,
   });
+  const readUsage = require("./usage").reader();
+  function server() {
+    if (!connection)
+      connection = connect(binary(official.extensionPath), () => {
+        connection = undefined;
+      });
+    return connection;
+  }
+  const dashboard = require("./dashboard");
+  const panel = dashboard.register(ctx, v, server);
   function refresh() {
     if (loading) return loading;
     loading = (async () => {
@@ -81,11 +118,10 @@ function activate(ctx) {
         ? v.workspace.workspaceFolders?.map((f) => f.uri.fsPath)
         : undefined;
       if (only && !dirs?.length) throw Error("작업 폴더를 먼저 여세요.");
-      if (!connection)
-        connection = connect(binary(official.extensionPath), () => {
-          connection = undefined;
-        });
-      const next = await connection.list(dirs);
+      const next = await server().list(dirs);
+      if (v.workspace.getConfiguration("shelfKR").get("contextUsage"))
+        await readUsage(next);
+      else for (const row of next) delete row.file;
       if (disposed) return;
       rows = next;
       view.description = String(rows.length);
@@ -135,6 +171,7 @@ function activate(ctx) {
     return group || state.groups.at(-1);
   }
   async function handle(id, r) {
+    if (Object.hasOwn(dashboard.commands, id)) return panel.action(id);
     if (id === "update") return update(true);
     if (id === "refresh") return refresh();
     if (id === "fresh")

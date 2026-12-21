@@ -17,6 +17,9 @@ for number in range(27):
         ("event_msg", dict(type="user_message", message=text, images=[], local_images=[], text_elements=[])),
         ("response_item", dict(type="message", role="user", content=[dict(type="input_text", text=text)])),
     ]
+    if number==0:
+        usage=dict(input_tokens=1200, cached_input_tokens=0, output_tokens=100, reasoning_output_tokens=0,total_tokens=1300)
+        events.append(("event_msg",dict(type="token_count",info=dict(total_token_usage=usage,last_token_usage=usage,model_context_window=2600),rate_limits=None)))
     with (folder / f"rollout-{time.replace(':','-')}-{thread}.jsonl").open("w") as out:
         for kind, payload in events:
             print(json.dumps(dict(timestamp=time+".000Z", type=kind, payload=payload)),file=out)

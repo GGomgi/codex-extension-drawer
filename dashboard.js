@@ -1,0 +1,303 @@
+const { createHash } = require("node:crypto");
+const {
+  quotas,
+  coupons,
+  duration,
+  stamp,
+  instant,
+  alerts,
+  calendar,
+} = require("./usage");
+const commands = {
+  usageRefresh: "사용량 새로고침",
+  billing: "결제일 설정",
+  expiry: "쿠폰 만료일 설정",
+  calendar: "캘린더로 내보내기",
+};
+const escape = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const link = (id, text) =>
+  '<a href="command:shelfKR.' + id + '">' + text + "</a>";
+function html(data, prefs, now, zone, status) {
+  const limits = quotas(data);
+  const { count, dates, missing } = coupons(data, prefs.expiry, now);
+  const date = prefs.date;
+  const days = date
+    ? (Date.parse(date) - Date.parse(stamp(now, zone).slice(0, 10))) / 86400000
+    : 0;
+  const blocks = limits
+    .map((q) => {
+      const pending = q.end && q.end <= now;
+      return (
+        "<section><b>" +
+        q.title +
+        " 한도</b><strong>" +
+        (pending ? "갱신 대기" : q.left + "% 남음") +
+        "</strong>" +
+        '<div class="bar"><div style="width:' +
+        (pending ? 0 : q.left) +
+        "%;background:var(--vscode-" +
+        (q.left <= 10 ? "errorForeground" : "progressBar-background") +
+        ')"></div></div>' +
+        (q.end
+          ? '<small title="' +
+            stamp(q.end, zone) +
+            " " +
+            escape(zone) +
+            '">남은 시간 · ' +
+            duration(q.end - now) +
+            "</small>"
+          : "") +
+        "</section>"
+      );
+    })
+    .join("");
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+ <style>
+ body{padding:0 14px 8px;font:var(--vscode-font-size) var(--vscode-font-family);line-height:1.55;color:var(--vscode-foreground)}
+ section{padding:7px 0;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}
+ b{font-weight:550}strong{float:right;font-weight:500}small{display:block;color:var(--vscode-descriptionForeground);font-size:.92em}
+ .bar,.bar div{height:5px;border-radius:4px}.bar{background:var(--vscode-textBlockQuote-background);margin:5px 0}
+ footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:.93em}
+ .soon{color:var(--vscode-editorWarning-foreground)}
+ </style></head><body>
+ <small>${escape(status)}</small>
+ ${blocks || "<section>한도 정보 없음</section>"}
+ <section><b>초기화 쿠폰</b><strong>${count == null ? "조회 불가" : count + "개"}</strong>
+ ${dates.map((c) => '<small class="' + (c.end - now <= 86400000 ? "soon" : "") + '" title="' + (Number.isFinite(c.end) ? stamp(c.end, zone) + " " + escape(zone) : "") + '">' + (c.manual ? "직접 입력 · " : "") + (Number.isFinite(c.end) ? "만료까지 " + duration(c.end - now) : "만료 없음") + "</small>").join("")}
+ ${missing ? "<small>상세 정보 일부 또는 전체 미제공 · " + link("expiry", "만료일 설정") + "</small>" : ""}</section>
+ <section><b>다음 결제</b><strong>${date ? (days > 0 ? "D-" + days : days === 0 ? "오늘" : "날짜 확인") : ""}</strong>
+ <small>${link("billing", date ? escape(date) + " · 수정" : "날짜 등록")} ${escape(prefs.note || "")}</small></section>
+ <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")}</footer>
+ </body></html>`;
+}
+function register(ctx, v, server) {
+  let view,
+    data,
+    scope,
+    prefs = {},
+    status = "계정 확인 중…",
+    busy,
+    last = 0,
+    disposed = false;
+  const store = ctx.globalState,
+    ui = v.window;
+  function zone() {
+    const z =
+      v.workspace.getConfiguration("shelfKR").get("timeZone") || "Asia/Seoul";
+    try {
+      stamp(Date.now(), z);
+      return z;
+    } catch {
+      return "Asia/Seoul";
+    }
+  }
+  function render() {
+    if (!view?.visible) return;
+    view.description = data?.rateLimits?.planType?.toUpperCase() || "";
+    view.webview.html = html(data, prefs, Date.now(), zone(), status);
+  }
+  async function notify() {
+    if (
+      !scope ||
+      !v.workspace.getConfiguration("shelfKR").get("reminders", true)
+    )
+      return;
+    const key = scope + ".sent";
+    const sent = store.get(key, []);
+    const now = Date.now();
+    const pending = alerts(data, prefs, now, zone()).filter(
+      (n) => !sent.includes(n.id),
+    );
+    for (const q of quotas(data)) {
+      if (q.left <= 10 && q.end > now) {
+        const id = q.title + q.end;
+        if (!sent.includes(id))
+          pending.push({
+            id,
+            text: q.title + " 한도가 " + q.left + "% 남았습니다.",
+          });
+      }
+    }
+    if (!pending.length) return;
+    // Claim each notification across VS Code windows sharing a storage directory.
+    const fs = require("node:fs/promises");
+    const path = require("node:path");
+    const unique = [];
+    for (const item of pending) {
+      const name = createHash("sha256")
+        .update(key + item.id)
+        .digest("hex");
+      try {
+        const dir = path.join(ctx.globalStorageUri.fsPath, "reminders");
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, name), "", { flag: "wx" });
+      } catch (e) {
+        if (e.code === "EEXIST") continue;
+      }
+      unique.push(item.text);
+    }
+    await store.update(key, [...sent, ...pending.map((n) => n.id)].slice(-100));
+    if (!disposed && unique.length)
+      void ui.showWarningMessage("Codex 확장서랍 · " + unique.join(" / "));
+  }
+  function refresh() {
+    if (busy) return busy;
+    busy = (async () => {
+      const client = server();
+      const account = await client.account();
+      if (disposed) return;
+      const identity = account.userId || account.account?.email;
+      scope = identity
+        ? "usage." + createHash("sha256").update(identity).digest("hex")
+        : undefined;
+      prefs = scope ? store.get(scope, {}) : {};
+      data = undefined;
+      if (account.account?.type === "chatgpt") {
+        data = await client.limits().catch(() => undefined);
+        status = data
+          ? "확인 " + stamp(Date.now(), zone()).slice(11) + " · " + zone()
+          : "사용량 조회 실패 · 다시 시도하세요";
+      } else status = "공식 Codex에서 ChatGPT로 로그인하세요.";
+      last = Date.now();
+      if (!disposed) {
+        render();
+        await notify().catch(() => {});
+      }
+    })()
+      .catch(() => {
+        scope = undefined;
+        prefs = {};
+        data = undefined;
+        status = "계정 확인 실패 · 새로고침하세요";
+        render();
+      })
+      .finally(() => {
+        busy = undefined;
+      });
+    return busy;
+  }
+  async function action(id) {
+    if (id === "usageRefresh") return refresh();
+    await refresh();
+    if (id === "calendar") {
+      const content = calendar(data, prefs, Date.now());
+      if (!content)
+        return ui.showInformationMessage(
+          "내보낼 결제일이나 쿠폰 만료일이 없습니다.",
+        );
+      const uri = await ui.showSaveDialog({
+        filters: { Calendar: ["ics"] },
+        saveLabel: "일정 저장",
+      });
+      if (uri)
+        await v.workspace.fs.writeFile(uri, Buffer.from(content + "\r\n"));
+      return;
+    }
+    if (!scope)
+      return ui.showWarningMessage(
+        "계정별 저장을 위해 공식 Codex에서 ChatGPT로 로그인 후 새로고침하세요.",
+      );
+    const owner = scope,
+      z = zone(),
+      billing = id === "billing";
+    const value = billing
+      ? prefs.date
+      : prefs.expiry
+        ? stamp(prefs.expiry, z)
+        : "";
+    const answer = await ui.showInputBox({
+      value: value || "",
+      prompt:
+        (billing ? "다음 결제일 YYYY-MM-DD" : "쿠폰 만료 YYYY-MM-DD HH:mm") +
+        " · " +
+        z +
+        " · 비우면 알림 종료",
+      validateInput: (s) => {
+        if (!s) return;
+        const time = instant(billing ? s + " 00:00" : s, z);
+        if (!Number.isFinite(time)) return "날짜와 형식을 확인하세요.";
+        if (
+          billing ? s < stamp(Date.now(), z).slice(0, 10) : time <= Date.now()
+        )
+          return "이미 지난 날짜입니다.";
+      },
+    });
+    if (answer === undefined) return;
+    const next = { ...prefs };
+    if (billing) {
+      next.date = answer;
+      next.note = answer
+        ? await ui.showInputBox({
+            prompt: "요금제 변경 메모 (선택)",
+            value: prefs.note || "",
+          })
+        : "";
+      if (next.note === undefined) return;
+    } else next.expiry = answer ? instant(answer, z) : undefined;
+    if (scope !== owner) return;
+    await store.update(owner, next);
+    prefs = next;
+    render();
+    await notify();
+  }
+  ctx.subscriptions.push(
+    ui.registerWebviewViewProvider("shelfKR.usage", {
+      resolveWebviewView(panel) {
+        view = panel;
+        void store.update("usage.started", true);
+        panel.webview.options = {
+          enableScripts: false,
+          localResourceRoots: [],
+          enableCommandUris: Object.keys(commands).map((id) => "shelfKR." + id),
+        };
+        panel.onDidDispose(() => {
+          if (view === panel) view = undefined;
+        });
+        panel.onDidChangeVisibility(() => {
+          render();
+          if (panel.visible && Date.now() - last > 60000) refresh();
+        });
+        render();
+        refresh();
+      },
+    }),
+  );
+  const timer = setInterval(() => {
+    if (!view?.visible && !scope && !store.get("usage.started")) return;
+    if (
+      Date.now() - last >= 300000 ||
+      quotas(data).some((q) => q.end && q.end <= Date.now() && last < q.end) ||
+      coupons(data, prefs.expiry, last).dates.some((c) => c.end <= Date.now())
+    )
+      refresh();
+    else if (!busy) {
+      render();
+      void notify().catch(() => {});
+    }
+  }, 60000);
+  ctx.subscriptions.push({
+    dispose() {
+      disposed = true;
+      clearInterval(timer);
+    },
+  });
+  if (
+    ctx.extensionMode === v.ExtensionMode.Production &&
+    store.get("usage.started")
+  )
+    refresh();
+  if (ctx.extensionMode === v.ExtensionMode.Production)
+    ctx.subscriptions.push(
+      v.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("shelfKR.timeZone")) render();
+      }),
+    );
+  return { action, refresh };
+}
+module.exports = { register, html, commands };

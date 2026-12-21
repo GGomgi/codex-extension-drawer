@@ -44,7 +44,13 @@ async function readPages(call, cwd) {
       const name = (t.name?.trim() || t.preview?.trim() || "제목 없는 대화")
         .replace(/\s+/g, " ")
         .slice(0, 160);
-      ids.set(t.id, { id: t.id, name, updated: t.updatedAt || 0, cwd: t.cwd });
+      ids.set(t.id, {
+        id: t.id,
+        name,
+        updated: t.updatedAt || 0,
+        cwd: t.cwd,
+        file: t.path,
+      });
     }
     cursor = result.nextCursor;
     if (cursor && seen.has(cursor))
@@ -105,7 +111,7 @@ function connect(exe, onClose) {
   let ready;
   return {
     stop,
-    async list(cwd) {
+    async ready() {
       ready ??= call("initialize", {
         clientInfo: {
           name: "thread_shelf",
@@ -115,7 +121,18 @@ function connect(exe, onClose) {
         capabilities: { experimentalApi: true },
       }).then(() => send({ method: "initialized" }));
       await ready;
+    },
+    async list(cwd) {
+      await this.ready();
       return readPages(call, cwd);
+    },
+    async account() {
+      await this.ready();
+      return call("account/read", { refreshToken: false });
+    },
+    async limits() {
+      await this.ready();
+      return call("account/rateLimits/read", {});
     },
   };
 }

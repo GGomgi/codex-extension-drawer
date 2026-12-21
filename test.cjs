@@ -124,3 +124,174 @@ test("manual approval installs verified bytes and cleans up on remote workspace"
     ctx.subscriptions.forEach((x) => x.dispose());
   }
 });
+const {
+  latest,
+  quotas,
+  duration,
+  coupons,
+  instant,
+  stamp,
+  alerts,
+  calendar,
+} = require("./usage");
+const { html } = require("./dashboard");
+const zone = "Asia/Seoul",
+  now = Date.parse("2027-01-03T00:00:00Z"),
+  hour = 3600000;
+const credit = (id, h) => ({
+  id,
+  status: "available",
+  expiresAt: h == null ? null : (now + h * hour) / 1000,
+});
+const data = {
+  rateLimits: {
+    primary: {
+      usedPercent: 6,
+      windowDurationMins: 10080,
+      resetsAt: (now + hour) / 1000,
+    },
+  },
+  rateLimitResetCredits: {
+    availableCount: 3,
+    credits: [credit("a", 48), credit("b", 2), credit("c", null)],
+  },
+};
+test("last context only, missing and compacted states", () => {
+  const row = JSON.stringify({
+    type: "event_msg",
+    payload: {
+      type: "token_count",
+      info: {
+        model_context_window: 100,
+        last_token_usage: { total_tokens: 60 },
+        total_token_usage: { total_tokens: 500 },
+      },
+    },
+  });
+  assert.equal(latest(row + "\n{").percent, 60);
+  assert.equal(latest(row + '\n{"type":"compacted"}'), null);
+  assert.equal(latest(""), undefined);
+});
+test("week-only plans and 5 hour countdown", () => {
+  assert.deepEqual(quotas(data), [
+    { title: "주간", left: 94, end: now + hour },
+  ]);
+  assert.equal(
+    quotas({
+      rateLimits: { secondary: { windowDurationMins: 300, usedPercent: 80 } },
+    })[0].title,
+    "5시간",
+  );
+  assert.equal(duration(26 * hour + 120000), "1일 2시간 2분");
+});
+test("available count, partial details, manual expiry, zero and unknown", () => {
+  assert.deepEqual(
+    coupons(data, null, now).dates.map((c) => c.id),
+    ["b", "a", "c"],
+  );
+  assert.equal(coupons(null, null, now).count, undefined);
+  assert.equal(
+    coupons(
+      { rateLimitResetCredits: { availableCount: 0, credits: [] } },
+      now + hour,
+      now,
+    ).dates.length,
+    0,
+  );
+  const partial = coupons(
+    { rateLimitResetCredits: { availableCount: 2, credits: null } },
+    now + hour,
+    now,
+  );
+  assert.equal(partial.dates[0].manual, true);
+  assert.equal(partial.count, 2);
+});
+test("only most urgent unexpired notification per coupon; used coupons excluded", () => {
+  assert.deepEqual(
+    alerts(data, {}, now, zone).map((x) => x.id.split("-").at(-1)),
+    ["3", "72"],
+  );
+  assert.equal(alerts(data, {}, now + 49 * hour, zone).length, 0);
+  const used = {
+    rateLimitResetCredits: {
+      availableCount: 0,
+      credits: [{ ...credit("d", 1), status: "redeemed" }],
+    },
+  };
+  assert.deepEqual(alerts(used, {}, now, zone), []);
+});
+test("09:00 KST and missed renewal notifications, invalid dates and timezone conversion", () => {
+  const prefs = { date: "2027-01-10" };
+  assert.equal(alerts(null, prefs, now - 1, zone).length, 0);
+  assert.equal(alerts(null, prefs, now, zone).length, 1);
+  assert.match(alerts(null, prefs, now + 6 * 24 * hour, zone)[0].id, /-1$/);
+  assert.equal(alerts(null, prefs, now + 8 * 24 * hour, zone).length, 0);
+  assert.equal(instant(stamp(now, zone), zone), now);
+  assert.ok(isNaN(instant("2027-02-31 10:20", zone)));
+});
+test("calendar and dashboard omit notes in export and escape untrusted text", () => {
+  const prefs = { note: "<script>bad</script>", date: "2027-01-04" };
+  const output = html(data, prefs, now, zone, "ok");
+  assert.match(output, /94% 남음/);
+  assert.match(output, /D-1/);
+  assert.doesNotMatch(output, /<script>|5시간 한도/);
+  const ics = calendar(data, prefs, now);
+  assert.doesNotMatch(ics, /bad|Infinity/);
+  assert.equal(ics.match(/BEGIN:VEVENT/g).length, 3);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270104/);
+});
+test("dashboard scopes reminders by user, suppresses duplicates in shared storage, survives missing rate data", async () => {
+  const fs = require("node:fs/promises");
+  const dir = await fs.mkdtemp(
+    require("node:path").join(require("node:os").tmpdir(), "drawer-alerts-"),
+  );
+  const globalState = new Map();
+  globalState.get = (key, fallback) => Map.prototype.get.call(globalState, key) ?? fallback;
+  globalState.update = async (k, v) => globalState.set(k, v);
+  const ctx = {
+    globalState,
+    globalStorageUri: { fsPath: dir },
+    subscriptions: [],
+    extensionMode: 2,
+  };
+  const messages = [];
+  const answers = [
+    stamp(Date.now() + 36 * hour, zone).slice(0, 10),
+    "plan reminder",
+  ];
+  let identity = "one";
+  const v = {
+    ExtensionMode: { Production: 1 },
+    workspace: {
+      getConfiguration: () => ({
+        get: (k, d) => (k === "timeZone" ? zone : d),
+      }),
+    },
+    window: {
+      registerWebviewViewProvider: () => ({ dispose() {} }),
+      showWarningMessage: (s) => messages.push(s),
+      showInputBox: async () => answers.shift(),
+    },
+  };
+  const server = () => ({
+    account: async () => ({ userId: identity, account: { type: "chatgpt" } }),
+    limits: async () => {
+      throw Error("unavailable");
+    },
+  });
+  const panel = require("./dashboard").register(ctx, v, server);
+  try {
+    await panel.action("billing");
+    assert.equal(messages.length, 1);
+    for (const key of globalState.keys())
+      if (key.endsWith(".sent")) globalState.delete(key);
+    await panel.refresh();
+    assert.equal(messages.length, 1);
+    identity = "two";
+    await panel.refresh();
+    assert.equal(messages.length, 1);
+  } finally {
+    ctx.subscriptions.forEach((x) => x.dispose());
+    await fs.rm(dir, { recursive: true });
+  }
+});

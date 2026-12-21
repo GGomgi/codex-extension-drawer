@@ -9,6 +9,10 @@ exports.run = async () => {
   console.log("SHELF_COUNT", api.list().length);
   const row = api.list().find((r) => r.name === "테스트 질문");
   assert.ok(row, "missing synthetic conversation");
+  assert.equal(row.context?.percent, 50);
+  await v.commands.executeCommand("shelfKR.usage.focus");
+  await v.commands.executeCommand("shelfKR.usageRefresh");
+  console.log("SHELF_USAGE_OK");
   await v.commands.executeCommand("shelfKR.pin", row);
   assert.equal(api.roots().find((s) => s.id === "pins").items[0].id, row.id);
   await v.commands.executeCommand("shelfKR.unpin", row);

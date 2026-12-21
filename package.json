@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -90,6 +90,30 @@
         "title": "업데이트 확인",
         "category": "Codex 확장서랍",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "shelfKR.usageRefresh",
+        "title": "사용량 새로고침",
+        "category": "Codex 확장서랍",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "shelfKR.billing",
+        "title": "결제일 설정",
+        "category": "Codex 확장서랍",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "shelfKR.expiry",
+        "title": "쿠폰 만료일 설정",
+        "category": "Codex 확장서랍",
+        "icon": "$(clock)"
+      },
+      {
+        "command": "shelfKR.calendar",
+        "title": "캘린더로 내보내기",
+        "category": "Codex 확장서랍",
+        "icon": "$(export)"
       }
     ],
     "viewsContainers": {
@@ -106,6 +130,14 @@
         {
           "id": "shelfKR.list",
           "name": "대화",
+          "visibility": "visible",
+          "initialSize": 3
+        },
+        {
+          "type": "webview",
+          "id": "shelfKR.usage",
+          "name": "사용량 및 갱신",
+          "initialSize": 1,
           "visibility": "visible"
         }
       ]
@@ -136,6 +168,26 @@
           "command": "shelfKR.update",
           "when": "view == shelfKR.list",
           "group": "updates"
+        },
+        {
+          "command": "shelfKR.usageRefresh",
+          "when": "view == shelfKR.usage",
+          "group": "navigation"
+        },
+        {
+          "command": "shelfKR.billing",
+          "when": "view == shelfKR.usage",
+          "group": "navigation"
+        },
+        {
+          "command": "shelfKR.expiry",
+          "when": "view == shelfKR.usage",
+          "group": "more"
+        },
+        {
+          "command": "shelfKR.calendar",
+          "when": "view == shelfKR.usage",
+          "group": "more"
         }
       ],
       "commandPalette": [
@@ -318,6 +370,24 @@
           "default": true,
           "scope": "application",
           "description": "GitHub 인증 후 시작 시와 6시간마다 새 버전을 확인합니다. 설치 전에는 사용자의 확인을 받습니다."
+        },
+        "shelfKR.timeZone": {
+          "type": "string",
+          "default": "Asia/Seoul",
+          "scope": "application",
+          "description": "한도 및 알림 시간대 (IANA 이름)"
+        },
+        "shelfKR.reminders": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "한도 부족, 쿠폰 만료, 결제일 알림"
+        },
+        "shelfKR.contextUsage": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "대화 파일 끝부분에서 마지막 컨텍스트 사용률을 읽어 표시합니다."
         }
       }
     }
