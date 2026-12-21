@@ -4,6 +4,7 @@ const { connect, binary, route } = require("./history");
 const { toggle, move, sections } = require("./model");
 const editor = "chatgpt.conversationEditor";
 function activate(ctx) {
+  const update = require("./updates").register(ctx, v);
   const state = ctx.workspaceState.get("layout2", { groups: [], pins: [] });
   const event = new v.EventEmitter();
   const official = v.extensions.getExtension("openai.chatgpt");
@@ -134,6 +135,7 @@ function activate(ctx) {
     return group || state.groups.at(-1);
   }
   async function handle(id, r) {
+    if (id === "update") return update(true);
     if (id === "refresh") return refresh();
     if (id === "fresh")
       return v.commands.executeCommand("chatgpt.newCodexPanel");
@@ -217,7 +219,7 @@ function activate(ctx) {
     },
   );
   view.message = "Codex 대화를 불러오는 중…";
-  refresh();
+  if (view.visible) refresh();
   if (ctx.extensionMode === v.ExtensionMode.Test)
     return { refresh, list: () => rows, roots };
 }

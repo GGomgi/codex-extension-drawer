@@ -1,13 +1,26 @@
-# Codex 확장서랍 0.2.1
+# Codex 확장서랍 0.3.0
 
 VS Code에서 Codex 대화를 찾고 정리하는 비공식 확장입니다. 왼쪽은 Codex 확장서랍, 오른쪽 첫 번째 편집기 그룹은 OpenAI의 공식 Codex 대화창입니다. 모델 선택, 메시지 전송, 작업 승인 등은 공식 확장이 담당합니다.
 
 ## 설치
 
 1. 평소 사용하던 SSH 창에서 OpenAI의 Codex 확장을 설치하고 로그인합니다.
-2. Ctrl+Shift+P → **Extensions: Install from VSIX…**에서 codex-extension-drawer-0.2.1.vsix를 선택합니다. SSH 환경에서는 두 확장이 모두 같은 원격 호스트에 설치됐는지 확인합니다. 작업 폴더는 신뢰 상태여야 합니다.
+2. Ctrl+Shift+P → **Extensions: Install from VSIX…**에서 codex-extension-drawer-0.3.0.vsix를 선택합니다. SSH 환경에서는 두 확장이 모두 같은 원격 호스트에 설치됐는지 확인합니다. 작업 폴더는 신뢰 상태여야 합니다.
 3. 활동 표시줄에서 **Codex 확장서랍** 말풍선을 선택합니다. 보이지 않으면 명령 팔레트의 **View: Open View…**에서 Codex 확장서랍을 찾습니다.
 4. 대화를 누르면 공식 편집기 탭이 열립니다. 화면 아래 출력 창은 Ctrl+J로 접을 수 있습니다.
+
+## 비공개 업데이트
+
+처음 한 번 **업데이트 설정**을 누르거나 Ctrl+Shift+P → **Codex 확장서랍: 업데이트 확인**을 실행합니다. 저장소 접근 권한이 있는 GitHub 계정으로 연결하세요. 별도 인증 없이 클라우드 채팅의 권한이 VS Code로 전달되지는 않습니다.
+
+- 최소 권한을 원하면 GitHub에서 이 저장소에만 Contents 읽기를 허용한 fine-grained 토큰을 생성해 확장의 비밀번호 입력창에 넣으세요. VS Code SecretStorage에 저장됩니다. 채팅이나 프로젝트에는 넣지 마세요.
+- GitHub 로그인은 VS Code에서 repo 권한을 요청할 수 있습니다. SSH 창에서는 원격 호스트가 인증 정보를 사용하므로 신뢰하는 서버에서만 연결하세요.
+- 첫 조회 성공 후 창을 열 때와 실행 중 6시간마다 최신 정식 버전을 확인합니다. 알림의 **업데이트**를 누르면 GitHub의 SHA-256과 파일 크기를 확인한 뒤 VS Code에 설치를 요청합니다. 추가 확인이 뜨면 승인하고 작업을 저장한 후 창을 다시 로드하세요.
+- 나중에를 선택한 버전은 명령으로 다시 확인할 수 있습니다. 인증 만료나 네트워크 오류가 의심되면 수동 확인으로 오류를 확인하세요. 자동 조회는 shelfKR.checkUpdates 설정으로 끌 수 있습니다.
+
+## 배포
+
+main 푸시와 PR에서 테스트하고 VSIX를 빌드합니다. package.json과 일치하는 vX.Y.Z 태그를 푸시하면 GitHub Actions가 비공개 Release에 VSIX와 SHA-256 파일을 첨부합니다.
 
 ## 정리
 

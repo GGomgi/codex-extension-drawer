@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -84,6 +84,12 @@
         "title": "대화 열기",
         "icon": "$(comment)",
         "category": "Codex 확장서랍"
+      },
+      {
+        "command": "shelfKR.update",
+        "title": "업데이트 확인",
+        "category": "Codex 확장서랍",
+        "icon": "$(cloud-download)"
       }
     ],
     "viewsContainers": {
@@ -125,6 +131,11 @@
           "command": "shelfKR.fresh",
           "when": "view == shelfKR.list",
           "group": "navigation@3"
+        },
+        {
+          "command": "shelfKR.update",
+          "when": "view == shelfKR.list",
+          "group": "updates"
         }
       ],
       "commandPalette": [
@@ -301,6 +312,12 @@
           "type": "boolean",
           "default": false,
           "description": "현재 작업 폴더에서 시작한 대화만 표시합니다."
+        },
+        "shelfKR.checkUpdates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "GitHub 인증 후 시작 시와 6시간마다 새 버전을 확인합니다. 설치 전에는 사용자의 확인을 받습니다."
         }
       }
     }
@@ -315,5 +332,12 @@
     "untrustedWorkspaces": {
       "supported": false
     }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GGomgi/codex-extension-drawer.git"
   }
 }
