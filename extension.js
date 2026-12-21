@@ -191,7 +191,7 @@ function activate(ctx) {
     ctx.subscriptions.push(
       v.commands.registerCommand(command, (r) =>
         handle(command.split(".")[1], r).catch((e) =>
-          v.window.showErrorMessage("대화 서랍 · " + e.message),
+          v.window.showErrorMessage("Codex 확장서랍 · " + e.message),
         ),
       ),
     );

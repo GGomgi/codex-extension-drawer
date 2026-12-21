@@ -1,9 +1,9 @@
 {
   "name": "thread-shelf-kr",
-  "displayName": "대화 서랍 · Thread Shelf",
+  "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -17,80 +17,80 @@
         "command": "shelfKR.fresh",
         "title": "새 Codex 패널",
         "icon": "$(add)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.find",
         "title": "대화 검색",
         "icon": "$(search)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.refresh",
         "title": "새로 고침",
         "icon": "$(refresh)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.create",
         "title": "새 그룹",
         "icon": "$(new-folder)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.pin",
         "title": "상단 고정",
         "icon": "$(pin)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.unpin",
         "title": "고정 해제",
         "icon": "$(pinned)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.group",
         "title": "그룹에 추가 또는 제외",
         "icon": "$(folder)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.up",
         "title": "위로 이동",
         "icon": "$(arrow-up)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.down",
         "title": "아래로 이동",
         "icon": "$(arrow-down)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.rename",
         "title": "그룹 이름 변경",
         "icon": "$(edit)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.remove",
         "title": "그룹 삭제",
         "icon": "$(trash)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       },
       {
         "command": "shelfKR.open",
         "title": "대화 열기",
         "icon": "$(comment)",
-        "category": "대화 서랍"
+        "category": "Codex 확장서랍"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
           "id": "shelfKR",
-          "title": "대화 서랍",
+          "title": "Codex 확장서랍",
           "icon": "shelf.svg"
         }
       ]
@@ -295,7 +295,7 @@
       ]
     },
     "configuration": {
-      "title": "대화 서랍",
+      "title": "Codex 확장서랍",
       "properties": {
         "shelfKR.workspaceOnly": {
           "type": "boolean",

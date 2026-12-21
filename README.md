@@ -1,12 +1,12 @@
-# 대화 서랍 · Thread Shelf 0.2.0
+# Codex 확장서랍 0.2.1
 
-VS Code에서 Codex 대화를 찾고 정리하는 비공식 확장입니다. 왼쪽은 대화 서랍, 오른쪽 첫 번째 편집기 그룹은 OpenAI의 공식 Codex 대화창입니다. 모델 선택, 메시지 전송, 작업 승인 등은 공식 확장이 담당합니다.
+VS Code에서 Codex 대화를 찾고 정리하는 비공식 확장입니다. 왼쪽은 Codex 확장서랍, 오른쪽 첫 번째 편집기 그룹은 OpenAI의 공식 Codex 대화창입니다. 모델 선택, 메시지 전송, 작업 승인 등은 공식 확장이 담당합니다.
 
 ## 설치
 
 1. 평소 사용하던 SSH 창에서 OpenAI의 Codex 확장을 설치하고 로그인합니다.
-2. Ctrl+Shift+P → **Extensions: Install from VSIX…**에서 Thread-Shelf-0.2.0.vsix를 선택합니다. SSH 환경에서는 두 확장이 모두 같은 원격 호스트에 설치됐는지 확인합니다. 작업 폴더는 신뢰 상태여야 합니다.
-3. 활동 표시줄에서 **대화 서랍** 말풍선을 선택합니다. 보이지 않으면 명령 팔레트의 **View: Open View…**에서 대화 서랍을 찾습니다.
+2. Ctrl+Shift+P → **Extensions: Install from VSIX…**에서 codex-extension-drawer-0.2.1.vsix를 선택합니다. SSH 환경에서는 두 확장이 모두 같은 원격 호스트에 설치됐는지 확인합니다. 작업 폴더는 신뢰 상태여야 합니다.
+3. 활동 표시줄에서 **Codex 확장서랍** 말풍선을 선택합니다. 보이지 않으면 명령 팔레트의 **View: Open View…**에서 Codex 확장서랍을 찾습니다.
 4. 대화를 누르면 공식 편집기 탭이 열립니다. 화면 아래 출력 창은 Ctrl+J로 접을 수 있습니다.
 
 ## 정리

@@ -109,8 +109,8 @@ function connect(exe, onClose) {
       ready ??= call("initialize", {
         clientInfo: {
           name: "thread_shelf",
-          title: "Thread Shelf",
-          version: "0.2.0",
+          title: require("./package.json").displayName,
+          version: require("./package.json").version,
         },
         capabilities: { experimentalApi: true },
       }).then(() => send({ method: "initialized" }));
