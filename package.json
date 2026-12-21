@@ -3,81 +3,87 @@
   "displayName": "대화 서랍 · Thread Shelf",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.96.2"
   },
   "extensionKind": [
-    "ui"
+    "workspace"
   ],
   "main": "./extension.js",
   "contributes": {
     "commands": [
       {
-        "command": "shelfKR.add",
-        "title": "현재 대화 등록",
-        "category": "대화 서랍",
-        "icon": "$(bookmark)"
-      },
-      {
         "command": "shelfKR.fresh",
         "title": "새 Codex 패널",
-        "category": "대화 서랍",
-        "icon": "$(add)"
+        "icon": "$(add)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.find",
         "title": "대화 검색",
-        "category": "대화 서랍",
-        "icon": "$(search)"
+        "icon": "$(search)",
+        "category": "대화 서랍"
+      },
+      {
+        "command": "shelfKR.refresh",
+        "title": "새로 고침",
+        "icon": "$(refresh)",
+        "category": "대화 서랍"
+      },
+      {
+        "command": "shelfKR.create",
+        "title": "새 그룹",
+        "icon": "$(new-folder)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.pin",
-        "title": "고정 전환",
-        "category": "대화 서랍",
-        "icon": "$(pin)"
+        "title": "상단 고정",
+        "icon": "$(pin)",
+        "category": "대화 서랍"
+      },
+      {
+        "command": "shelfKR.unpin",
+        "title": "고정 해제",
+        "icon": "$(pinned)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.group",
-        "title": "그룹 지정",
-        "category": "대화 서랍",
-        "icon": "$(folder)"
+        "title": "그룹에 추가 또는 제외",
+        "icon": "$(folder)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.up",
         "title": "위로 이동",
-        "category": "대화 서랍",
-        "icon": "$(arrow-up)"
+        "icon": "$(arrow-up)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.down",
         "title": "아래로 이동",
-        "category": "대화 서랍",
-        "icon": "$(arrow-down)"
+        "icon": "$(arrow-down)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.rename",
-        "title": "표시 이름 변경",
-        "category": "대화 서랍",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "shelfKR.link",
-        "title": "현재 탭으로 다시 연결",
-        "category": "대화 서랍",
-        "icon": "$(link)"
+        "title": "그룹 이름 변경",
+        "icon": "$(edit)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.remove",
-        "title": "목록에서 제거",
-        "category": "대화 서랍",
-        "icon": "$(close)"
+        "title": "그룹 삭제",
+        "icon": "$(trash)",
+        "category": "대화 서랍"
       },
       {
         "command": "shelfKR.open",
         "title": "대화 열기",
-        "category": "대화 서랍",
-        "icon": "$(comment)"
+        "icon": "$(comment)",
+        "category": "대화 서랍"
       }
     ],
     "viewsContainers": {
@@ -98,65 +104,27 @@
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "shelfKR.list",
-        "contents": "Codex 대화를 편집기 탭으로 연 뒤 등록하세요. 사이드바 대화는 등록할 수 없습니다.\n[현재 대화 등록](command:shelfKR.add)\n[새 Codex 패널](command:shelfKR.fresh)"
-      }
-    ],
     "menus": {
       "view/title": [
         {
-          "command": "shelfKR.find",
+          "command": "shelfKR.create",
           "when": "view == shelfKR.list",
           "group": "navigation@0"
         },
         {
-          "command": "shelfKR.add",
+          "command": "shelfKR.find",
           "when": "view == shelfKR.list",
           "group": "navigation@1"
         },
         {
-          "command": "shelfKR.fresh",
+          "command": "shelfKR.refresh",
           "when": "view == shelfKR.list",
           "group": "navigation@2"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "shelfKR.pin",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "inline"
         },
         {
-          "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "actions@1"
-        },
-        {
-          "command": "shelfKR.up",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "actions@2"
-        },
-        {
-          "command": "shelfKR.down",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "actions@3"
-        },
-        {
-          "command": "shelfKR.rename",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "actions@4"
-        },
-        {
-          "command": "shelfKR.link",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "actions@5"
-        },
-        {
-          "command": "shelfKR.remove",
-          "when": "view == shelfKR.list && viewItem == thread",
-          "group": "actions@6"
+          "command": "shelfKR.fresh",
+          "when": "view == shelfKR.list",
+          "group": "navigation@3"
         }
       ],
       "commandPalette": [
@@ -165,6 +133,10 @@
           "when": "false"
         },
         {
+          "command": "shelfKR.unpin",
+          "when": "false"
+        },
+        {
           "command": "shelfKR.group",
           "when": "false"
         },
@@ -178,10 +150,6 @@
         },
         {
           "command": "shelfKR.rename",
-          "when": "false"
-        },
-        {
-          "command": "shelfKR.link",
           "when": "false"
         },
         {
@@ -192,7 +160,160 @@
           "command": "shelfKR.open",
           "when": "false"
         }
+      ],
+      "view/item/context": [
+        {
+          "command": "shelfKR.pin",
+          "when": "view == shelfKR.list && viewItem == plain",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.pin",
+          "when": "view == shelfKR.list && viewItem == plain",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.pin",
+          "when": "view == shelfKR.list && viewItem == member",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.pin",
+          "when": "view == shelfKR.list && viewItem == member",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.unpin",
+          "when": "view == shelfKR.list && viewItem == fixed",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.unpin",
+          "when": "view == shelfKR.list && viewItem == fixed",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.unpin",
+          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.unpin",
+          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == plain",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == plain",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == member",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == member",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == fixed",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == fixed",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "group": "inline"
+        },
+        {
+          "command": "shelfKR.group",
+          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "group": "1_manage"
+        },
+        {
+          "command": "shelfKR.up",
+          "when": "view == shelfKR.list && viewItem == group",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.up",
+          "when": "view == shelfKR.list && viewItem == member",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.up",
+          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.up",
+          "when": "view == shelfKR.list && viewItem == fixed",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.down",
+          "when": "view == shelfKR.list && viewItem == group",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.down",
+          "when": "view == shelfKR.list && viewItem == member",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.down",
+          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.down",
+          "when": "view == shelfKR.list && viewItem == fixed",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.rename",
+          "when": "view == shelfKR.list && viewItem == group",
+          "group": "2_order"
+        },
+        {
+          "command": "shelfKR.remove",
+          "when": "view == shelfKR.list && viewItem == group",
+          "group": "2_order"
+        }
       ]
+    },
+    "configuration": {
+      "title": "대화 서랍",
+      "properties": {
+        "shelfKR.workspaceOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "현재 작업 폴더에서 시작한 대화만 표시합니다."
+        }
+      }
+    }
+  },
+  "extensionDependencies": [
+    "openai.chatgpt"
+  ],
+  "scripts": {
+    "test": "node --test test.cjs"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
     }
   }
 }
