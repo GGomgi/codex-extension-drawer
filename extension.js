@@ -94,7 +94,12 @@ function activate(ctx) {
       event.fire();
     })()
       .catch((e) => {
-        if (!disposed) view.message = "목록 조회 실패 · " + e.message;
+        if (!disposed) {
+          rows = [];
+          view.description = undefined;
+          view.message = "목록 조회 실패 · " + e.message;
+          event.fire();
+        }
         connection?.stop();
       })
       .finally(() => {
@@ -155,7 +160,11 @@ function activate(ctx) {
         return;
       state.groups = state.groups.filter((g) => g !== group);
     }
-    if (id === "pin" || id === "unpin") state.pins = toggle(state.pins, r.id);
+    if (
+      (id === "pin" && !state.pins.includes(r.id)) ||
+      (id === "unpin" && state.pins.includes(r.id))
+    )
+      state.pins = toggle(state.pins, r.id);
     if (id === "group") {
       const pick = await v.window.showQuickPick([
         { label: "$(new-folder) 새 그룹 만들기" },
@@ -209,6 +218,7 @@ function activate(ctx) {
   );
   view.message = "Codex 대화를 불러오는 중…";
   refresh();
-  return { refresh, list: () => rows };
+  if (ctx.extensionMode === v.ExtensionMode.Test)
+    return { refresh, list: () => rows, roots };
 }
 module.exports = { activate };

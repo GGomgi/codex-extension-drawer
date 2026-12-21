@@ -1,11 +1,18 @@
 const v = require("vscode");
 const assert = require("node:assert/strict");
 exports.run = async () => {
-  const ext = v.extensions.getExtension("local-shelf.thread-shelf");
+  const ext = v.extensions.getExtension("local-shelf.thread-shelf-kr");
   const api = await ext.activate();
+  await v.commands.executeCommand("shelfKR.list.focus");
   await api.refresh();
+  assert.equal(api.list().length, 27);
+  console.log("SHELF_COUNT", api.list().length);
   const row = api.list().find((r) => r.name === "테스트 질문");
   assert.ok(row, "missing synthetic conversation");
+  await v.commands.executeCommand("shelfKR.pin", row);
+  assert.equal(api.roots().find((s) => s.id === "pins").items[0].id, row.id);
+  await v.commands.executeCommand("shelfKR.unpin", row);
+  assert.equal(api.roots().find((s) => s.id === "recent").items.length, 27);
   await v.commands.executeCommand("shelfKR.open", row);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const input = v.window.tabGroups.activeTabGroup.activeTab.input;
