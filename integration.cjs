@@ -10,6 +10,15 @@ exports.run = async () => {
   const row = api.list().find((r) => r.name === "테스트 질문");
   assert.ok(row, "missing synthetic conversation");
   assert.equal(row.context?.percent, 50);
+  const children = api.provider.getChildren({ ...row, parent: "recent" });
+  assert.equal(children.length, 2);
+  assert.equal(children[0].status, "완료");
+  assert.equal(api.provider.getTreeItem(row).collapsibleState, 1);
+  await v.commands.executeCommand("shelfKR.open", children[0]);
+  const record = v.window.activeTextEditor.document;
+  assert.equal(record.uri.scheme, "drawer-agent");
+  assert.match(record.getText(), /하위 작업 결과/);
+  console.log("SHELF_AGENT_OK", children.length);
   await v.commands.executeCommand("shelfKR.usage.focus");
   await v.commands.executeCommand("shelfKR.usageRefresh");
   console.log("SHELF_USAGE_OK");

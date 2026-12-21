@@ -246,7 +246,8 @@ test("dashboard scopes reminders by user, suppresses duplicates in shared storag
     require("node:path").join(require("node:os").tmpdir(), "drawer-alerts-"),
   );
   const globalState = new Map();
-  globalState.get = (key, fallback) => Map.prototype.get.call(globalState, key) ?? fallback;
+  globalState.get = (key, fallback) =>
+    Map.prototype.get.call(globalState, key) ?? fallback;
   globalState.update = async (k, v) => globalState.set(k, v);
   const ctx = {
     globalState,
@@ -294,4 +295,132 @@ test("dashboard scopes reminders by user, suppresses duplicates in shared storag
     ctx.subscriptions.forEach((x) => x.dispose());
     await fs.rm(dir, { recursive: true });
   }
+});
+const { children, metadata, transcript, lastState } = require("./agents");
+const { summary } = require("./dashboard");
+test("compact summary follows plan, limits, urgent coupon and billing date", () => {
+  const snapshot = {
+    ...data,
+    rateLimits: { ...data.rateLimits, planType: "pro" },
+  };
+  assert.equal(
+    summary(snapshot, { date: "2027-01-10" }, now, zone),
+    "PRO · 주간 94% · 쿠폰 3! · 결제 D-7",
+  );
+  assert.equal(summary(undefined, {}, now, zone), "사용량 및 갱신");
+});
+test("collapsed panel retains summary in the native title when descriptions disappear", async () => {
+  let provider, changed;
+  const store = new Map();
+  store.get = (k, d) => Map.prototype.get.call(store, k) ?? d;
+  store.update = async (k, v) => store.set(k, v);
+  const ctx = { globalState: store, subscriptions: [], extensionMode: 2 };
+  const v = {
+    ExtensionMode: { Production: 1 },
+    workspace: {
+      getConfiguration: () => ({
+        get: (k, d) => (k === "timeZone" ? zone : false),
+      }),
+    },
+    window: {
+      registerWebviewViewProvider: (key, p) => {
+        provider = p;
+        return { dispose() {} };
+      },
+    },
+  };
+  const panel = {
+    visible: true,
+    webview: {},
+    onDidDispose() {},
+    onDidChangeVisibility(fn) {
+      changed = fn;
+    },
+  };
+  const client = {
+    account: async () => ({ userId: "fixture", account: { type: "chatgpt" } }),
+    limits: async () => ({
+      ...data,
+      rateLimits: { primary: { usedPercent: 7, windowDurationMins: 10080 } },
+    }),
+  };
+  const dashboard = require("./dashboard").register(ctx, v, () => client);
+  try {
+    provider.resolveWebviewView(panel);
+    await dashboard.refresh();
+    assert.equal(panel.title, "사용량 및 갱신");
+    panel.visible = false;
+    changed();
+    assert.match(panel.title, /주간 93% · 쿠폰 3/);
+    panel.visible = true;
+    changed();
+    assert.equal(panel.title, "사용량 및 갱신");
+  } finally {
+    ctx.subscriptions.forEach((x) => x.dispose());
+  }
+});
+test("nested agents: legacy spawn metadata, filtering, orphan exclusion and task status", () => {
+  const child = {
+    id: b,
+    ...metadata({
+      source: {
+        subAgent: {
+          thread_spawn: { parent_thread_id: a, agent_nickname: "Maple" },
+        },
+      },
+    }),
+  };
+  const nested = {
+    id: c,
+    ...metadata({
+      parentThreadId: b,
+      status: { type: "active", activeFlags: ["waitingOnApproval"] },
+    }),
+  };
+  const result = children(
+    [{ id: a }],
+    [nested, child, { id: "u", owner: "z" }],
+    false,
+  );
+  assert.equal(result.size, 2);
+  assert.equal(result.get(a)[0].name, "Maple");
+  assert.equal(result.get(b)[0].status, "승인 대기");
+  child.status = lastState(
+    '{"type":"event_msg","payload":{"type":"task_complete"}}',
+  );
+  assert.equal(children([{ id: a }], [child, nested], true).size, 0);
+});
+test("transcript reads only visible text and requests no new turns", async () => {
+  const result = await transcript(
+    async (m, p) => {
+      assert.equal(m, "thread/turns/list");
+      return p.cursor
+        ? {
+            data: [
+              {
+                items: [
+                  {
+                    type: "userMessage",
+                    content: [{ type: "text", text: "question" }],
+                  },
+                ],
+              },
+            ],
+          }
+        : {
+            nextCursor: "old",
+            data: [
+              {
+                items: [
+                  { type: "reasoning", text: "private" },
+                  { type: "agentMessage", text: "response" },
+                ],
+              },
+            ],
+          };
+    },
+    { id: a, name: "Maple" },
+  );
+  assert.match(result, /question[\s\S]*response/);
+  assert.doesNotMatch(result, /private/);
 });

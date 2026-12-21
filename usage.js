@@ -37,7 +37,7 @@ function latest(lines) {
   }
   return undefined;
 }
-// Only inspect bounded tails of the current account's session logs. Cache counts only.
+// Only inspect bounded tails of the current account's session logs. Cache counts and task states only.
 function reader(
   home = process.env.CODEX_HOME || path.join(os.homedir(), ".codex"),
 ) {
@@ -53,13 +53,21 @@ function reader(
     const st = await fs.stat(file);
     if (!st.isFile()) return;
     const key = st.mtimeMs + "-" + st.size;
-    if (cache.get(file)?.key === key) return cache.get(file).value;
+    if (cache.get(file)?.key === key) {
+      if (row.owner) row.status ??= cache.get(file).state;
+      return cache.get(file).value;
+    }
     const handle = await fs.open(file, "r");
     try {
       let end = st.size,
         rest = "",
-        value;
-      for (let i = 0; i < 8 && end > 0 && value === undefined; i++) {
+        value,
+        state;
+      for (
+        let i = 0;
+        i < 8 && end > 0 && (value === undefined || (row.owner && !state));
+        i++
+      ) {
         const size = Math.min(end, 65536);
         end -= size;
         const data = Buffer.alloc(size);
@@ -70,10 +78,13 @@ function reader(
           rest = chunk;
           continue;
         }
-        value = latest(chunk.slice(pos + 1));
+        if (value === undefined) value = latest(chunk.slice(pos + 1));
+        if (row.owner && !state)
+          state = require("./agents").lastState(chunk.slice(pos + 1));
         rest = chunk.slice(0, pos);
       }
-      cache.set(file, { key, value });
+      cache.set(file, { key, value, state });
+      if (row.owner) row.status ??= state;
       return value;
     } finally {
       await handle.close();

@@ -26,7 +26,7 @@ function binary(root) {
   }
   return file;
 }
-async function readPages(call, cwd) {
+async function readPages(call, cwd, agents = false) {
   const ids = new Map(),
     seen = new Set();
   let cursor = null;
@@ -37,6 +37,7 @@ async function readPages(call, cwd) {
       archived: false,
       sortKey: "updated_at",
       currentAccountOnly: true,
+      ...(agents ? { sourceKinds: ["subAgentThreadSpawn", "subAgent"] } : {}),
       ...(cwd ? { cwd } : {}),
     });
     for (const t of result.data) {
@@ -50,6 +51,7 @@ async function readPages(call, cwd) {
         updated: t.updatedAt || 0,
         cwd: t.cwd,
         file: t.path,
+        ...require("./agents").metadata(t),
       });
     }
     cursor = result.nextCursor;
@@ -125,6 +127,14 @@ function connect(exe, onClose) {
     async list(cwd) {
       await this.ready();
       return readPages(call, cwd);
+    },
+    async agents() {
+      await this.ready();
+      return readPages(call, undefined, true);
+    },
+    async transcript(row) {
+      await this.ready();
+      return require("./agents").transcript(call, row);
     },
     async account() {
       await this.ready();

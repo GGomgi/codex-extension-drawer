@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -388,6 +388,16 @@
           "default": true,
           "scope": "application",
           "description": "대화 파일 끝부분에서 마지막 컨텍스트 사용률을 읽어 표시합니다."
+        },
+        "shelfKR.showAgents": {
+          "type": "boolean",
+          "default": true,
+          "description": "상위 대화 아래에 하위 에이전트 기록을 표시합니다."
+        },
+        "shelfKR.hideCompletedAgents": {
+          "type": "boolean",
+          "default": false,
+          "description": "완료로 확인된 하위 에이전트와 그 하위 항목을 숨깁니다."
         }
       }
     }

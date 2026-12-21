@@ -12,12 +12,38 @@ function activate(ctx) {
     connection,
     loading,
     disposed = false;
+  let agents = new Map(),
+    index = new Map(),
+    compact = "";
+  const docs = new v.EventEmitter();
+  const scheme = "drawer-agent";
+  ctx.subscriptions.push(
+    docs,
+    v.workspace.registerTextDocumentContentProvider(scheme, {
+      onDidChange: docs.event,
+      async provideTextDocumentContent(uri) {
+        const agent = index.get(uri.query);
+        if (!agent) return "현재 목록에서 확인할 수 없는 하위 에이전트입니다.";
+        return server().transcript(agent);
+      },
+    }),
+  );
+  function describe() {
+    view.description = [String(rows.length), compact]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const roots = () => sections(rows, state);
   const provider = {
     onDidChangeTreeData: event.event,
     getChildren(parent) {
       if (!parent)
         return roots().filter((x) => x.kind === "group" || x.items.length);
+      if (!parent.kind)
+        return (agents.get(parent.id) || []).map((t) => ({
+          ...t,
+          parent: parent.parent + "/" + parent.id,
+        }));
       return (
         roots()
           .find((s) => s.id === parent.id)
@@ -25,7 +51,10 @@ function activate(ctx) {
       );
     },
     getTreeItem(r) {
-      const item = new v.TreeItem(r.name, r.kind ? 2 : 0);
+      const item = new v.TreeItem(
+        r.name,
+        r.kind ? 2 : agents.has(r.id) ? 1 : 0,
+      );
       if (r.kind) {
         item.id = r.id;
         item.contextValue = r.kind;
@@ -91,6 +120,32 @@ function activate(ctx) {
               ),
             );
         }
+        if (r.owner) {
+          item.contextValue = "agent";
+          item.iconPath = new v.ThemeIcon(
+            r.status === "완료" ? "check" : "hubot",
+          );
+          item.description = [
+            r.role,
+            r.status || "상태 미확인",
+            item.description,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          item.tooltip = [
+            r.name,
+            r.role,
+            r.status || "상태 미확인",
+            "읽기 전용",
+            item.tooltip,
+          ]
+            .filter(Boolean)
+            .join("\n");
+          item.command.title = "하위 에이전트 기록 보기";
+        }
+        if (agents.has(r.id))
+          item.description =
+            "하위 " + agents.get(r.id).length + " · " + item.description;
       }
       return item;
     },
@@ -108,7 +163,10 @@ function activate(ctx) {
     return connection;
   }
   const dashboard = require("./dashboard");
-  const panel = dashboard.register(ctx, v, server);
+  const panel = dashboard.register(ctx, v, server, (s) => {
+    compact = s;
+    describe();
+  });
   function refresh() {
     if (loading) return loading;
     loading = (async () => {
@@ -118,21 +176,50 @@ function activate(ctx) {
         ? v.workspace.workspaceFolders?.map((f) => f.uri.fsPath)
         : undefined;
       if (only && !dirs?.length) throw Error("작업 폴더를 먼저 여세요.");
-      const next = await server().list(dirs);
+      const next = (await server().list(dirs)).filter((t) => !t.owner);
+      const settings = v.workspace.getConfiguration("shelfKR");
+      let warning;
+      const sub = settings.get("showAgents")
+        ? await server()
+            .agents()
+            .catch(() => {
+              warning = "하위 에이전트 조회 실패";
+              return [];
+            })
+        : [];
+      const nested = require("./agents").children(next, sub, false);
+      const related = [...nested.values()].flat();
+      const combined = [...next, ...related];
       if (v.workspace.getConfiguration("shelfKR").get("contextUsage"))
-        await readUsage(next);
-      else for (const row of next) delete row.file;
+        await readUsage(combined);
+      else for (const row of combined) delete row.file;
       if (disposed) return;
       rows = next;
-      view.description = String(rows.length);
+      agents = require("./agents").children(
+        rows,
+        related,
+        settings.get("hideCompletedAgents"),
+      );
+      const previous = index;
+      index = new Map([...agents.values()].flat().map((x) => [x.id, x]));
+      for (const doc of v.workspace.textDocuments)
+        if (
+          doc.uri.scheme === scheme &&
+          previous.get(doc.uri.query)?.updated !==
+            index.get(doc.uri.query)?.updated
+        )
+          docs.fire(doc.uri);
+      describe();
       view.message = rows.length
-        ? undefined
+        ? warning
         : "대화가 없습니다. Codex 로그인, SSH 설치 위치와 작업 폴더 필터를 확인하세요.";
       event.fire();
     })()
       .catch((e) => {
         if (!disposed) {
           rows = [];
+          agents.clear();
+          index.clear();
           view.description = undefined;
           view.message = "목록 조회 실패 · " + e.message;
           event.fire();
@@ -145,6 +232,30 @@ function activate(ctx) {
     return loading;
   }
   async function open(row) {
+    if (row.owner) {
+      const agent = index.get(row.id);
+      if (!agent) return;
+      const uri = v.Uri.from({
+        scheme,
+        path:
+          "/" +
+          agent.name.replace(/[^가-힣a-zA-Z0-9 _-]/g, "_").slice(0, 55) +
+          ".txt",
+        query: agent.id,
+      });
+      if (
+        v.workspace.textDocuments.some(
+          (doc) => doc.uri.toString() === uri.toString(),
+        )
+      )
+        docs.fire(uri);
+      const doc = await v.workspace.openTextDocument(uri);
+      await v.window.showTextDocument(doc, {
+        viewColumn: v.ViewColumn.One,
+        preview: false,
+      });
+      return;
+    }
     const uri = v.Uri.parse(route(row.id));
     await official.activate();
     await v.commands.executeCommand("vscode.openWith", uri, editor, {
@@ -179,7 +290,13 @@ function activate(ctx) {
     if (id === "open") return open(r);
     if (id === "find") {
       const pick = await v.window.showQuickPick(
-        rows.map((row) => ({ label: row.name, description: row.cwd, row })),
+        [...rows, ...index.values()].map((row) => ({
+          label: row.name,
+          description: row.owner
+            ? "하위 에이전트 · " + (row.role || "")
+            : row.cwd,
+          row,
+        })),
         { matchOnDescription: true },
       );
       if (pick) return open(pick.row);
@@ -258,6 +375,6 @@ function activate(ctx) {
   view.message = "Codex 대화를 불러오는 중…";
   if (view.visible) refresh();
   if (ctx.extensionMode === v.ExtensionMode.Test)
-    return { refresh, list: () => rows, roots };
+    return { refresh, list: () => rows, roots, provider };
 }
 module.exports = { activate };

@@ -22,6 +22,26 @@ const escape = (s) =>
     .replaceAll('"', "&quot;");
 const link = (id, text) =>
   '<a href="command:shelfKR.' + id + '">' + text + "</a>";
+function summary(data, prefs, now, zone) {
+  const parts = quotas(data).map(
+    (q) => q.title + " " + (q.end && q.end <= now ? "갱신 중" : q.left + "%"),
+  );
+  const { count, dates } = coupons(data, prefs.expiry, now);
+  const soon = dates[0]?.end - now <= 86400000;
+  if (count != null) parts.push("쿠폰 " + count + (soon ? "!" : ""));
+  if (prefs.date) {
+    const days =
+      (Date.parse(prefs.date) - Date.parse(stamp(now, zone).slice(0, 10))) /
+      86400000;
+    parts.push(
+      days > 0 ? "결제 D-" + days : days === 0 ? "오늘 결제" : "결제 확인",
+    );
+  }
+  const plan = data?.rateLimits?.planType?.toUpperCase();
+  if (!parts.length) return "사용량 및 갱신";
+  if (plan) parts.unshift(plan);
+  return parts.join(" · ");
+}
 function html(data, prefs, now, zone, status) {
   const limits = quotas(data);
   const { count, dates, missing } = coupons(data, prefs.expiry, now);
@@ -65,7 +85,20 @@ function html(data, prefs, now, zone, status) {
  .bar,.bar div{height:5px;border-radius:4px}.bar{background:var(--vscode-textBlockQuote-background);margin:5px 0}
  footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:.93em}
  .soon{color:var(--vscode-editorWarning-foreground)}
+ .compact{display:none}
+ @media(max-height:165px){
+ body{padding:2px 10px;line-height:1.45}
+ .details{display:none}
+ .compact{display:block}
+ .compact b{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+ .compact small{margin-top:3px}
+ }
+ @media(max-height:55px){.compact small,.compact footer{display:none}}
  </style></head><body>
+ <div class="compact"><b>${escape(summary(data, prefs, now, zone))}</b>
+ <small>${escape([...limits.filter((q) => q.end).map((q) => q.title + " 초기화 " + duration(q.end - now)), ...(Number.isFinite(dates[0]?.end) ? ["쿠폰 만료 " + duration(dates[0].end - now)] : [])].join(" · ") || status)}</small>
+ <footer>${link("billing", date ? "결제일 수정" : "결제일 등록")} ${link("usageRefresh", "새로고침")}</footer></div>
+ <div class="details">
  <small>${escape(status)}</small>
  ${blocks || "<section>한도 정보 없음</section>"}
  <section><b>초기화 쿠폰</b><strong>${count == null ? "조회 불가" : count + "개"}</strong>
@@ -74,9 +107,9 @@ function html(data, prefs, now, zone, status) {
  <section><b>다음 결제</b><strong>${date ? (days > 0 ? "D-" + days : days === 0 ? "오늘" : "날짜 확인") : ""}</strong>
  <small>${link("billing", date ? escape(date) + " · 수정" : "날짜 등록")} ${escape(prefs.note || "")}</small></section>
  <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")}</footer>
- </body></html>`;
+ </div></body></html>`;
 }
-function register(ctx, v, server) {
+function register(ctx, v, server, fallback = () => {}) {
   let view,
     data,
     scope,
@@ -98,7 +131,12 @@ function register(ctx, v, server) {
     }
   }
   function render() {
-    if (!view?.visible) return;
+    const title = summary(data, prefs, Date.now(), zone());
+    fallback(view || title === "사용량 및 갱신" ? "" : title);
+    if (!view) return;
+    // VS Code hides the description when collapsed. Only the title survives.
+    view.title = view.visible ? "사용량 및 갱신" : title;
+    if (!view.visible) return;
     view.description = data?.rateLimits?.planType?.toUpperCase() || "";
     view.webview.html = html(data, prefs, Date.now(), zone(), status);
   }
@@ -257,7 +295,10 @@ function register(ctx, v, server) {
           enableCommandUris: Object.keys(commands).map((id) => "shelfKR." + id),
         };
         panel.onDidDispose(() => {
-          if (view === panel) view = undefined;
+          if (view === panel) {
+            view = undefined;
+            if (!disposed) render();
+          }
         });
         panel.onDidChangeVisibility(() => {
           render();
@@ -300,4 +341,4 @@ function register(ctx, v, server) {
     );
   return { action, refresh };
 }
-module.exports = { register, html, commands };
+module.exports = { register, html, commands, summary };
