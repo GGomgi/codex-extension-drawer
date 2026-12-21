@@ -1,3 +1,7 @@
 test.cjs
 integration.cjs
 fixture.py
+.github/**
+*.vsix
+*.sha256
+ROADMAP.md
