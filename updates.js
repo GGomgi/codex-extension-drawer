@@ -79,10 +79,26 @@ function register(ctx, v) {
   let busy = false;
   const ui = v.window,
     prefs = ctx.globalState;
+  let pending;
+  async function offerReload() {
+    const choice = await ui.showInformationMessage(
+      "v" +
+        pending +
+        " 설치 요청을 마쳤습니다. 작업을 저장하고 창을 다시 로드하면 새 버전이 적용됩니다.",
+      "창 다시 로드",
+      "나중에 적용",
+    );
+    if (choice === "창 다시 로드")
+      await v.commands.executeCommand("workbench.action.reloadWindow");
+  }
   async function check(manual = false) {
     if (busy) return;
     busy = true;
     try {
+      if (pending) {
+        if (manual) await offerReload();
+        return;
+      }
       const automatic = v.workspace
         .getConfiguration("shelfKR")
         .get("checkUpdates");
@@ -159,13 +175,8 @@ function register(ctx, v) {
       } finally {
         await v.workspace.fs.delete(uri).catch(() => {});
       }
-      if (
-        (await ui.showInformationMessage(
-          "설치 요청을 마쳤습니다. 진행 중인 작업을 저장한 뒤 창을 다시 로드하세요.",
-          "창 다시 로드",
-        )) === "창 다시 로드"
-      )
-        await v.commands.executeCommand("workbench.action.reloadWindow");
+      pending = next;
+      await offerReload();
     } catch (e) {
       if (manual)
         await ui

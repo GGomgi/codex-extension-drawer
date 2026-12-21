@@ -22,13 +22,35 @@ const escape = (s) =>
     .replaceAll('"', "&quot;");
 const link = (id, text) =>
   '<a href="command:shelfKR.' + id + '">' + text + "</a>";
+function countdown(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const minutes = Math.floor(ms / 60000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const text = days
+    ? days + "D " + (hours % 24) + "H"
+    : hours
+      ? hours + "H" + (minutes % 60 ? " " + (minutes % 60) + "M" : "")
+      : minutes
+        ? minutes + "M"
+        : "<1M";
+  return " (" + text + ")";
+}
 function summary(data, prefs, now, zone) {
   const parts = quotas(data).map(
-    (q) => q.title + " " + (q.end && q.end <= now ? "갱신 중" : q.left + "%"),
+    (q) =>
+      q.title +
+      " " +
+      (q.end && q.end <= now
+        ? "갱신 중"
+        : q.left + "%" + countdown(q.end - now)),
   );
   const { count, dates } = coupons(data, prefs.expiry, now);
   const soon = dates[0]?.end - now <= 86400000;
-  if (count != null) parts.push("쿠폰 " + count + (soon ? "!" : ""));
+  if (count != null)
+    parts.push(
+      "쿠폰 " + count + (soon ? "!" : "") + countdown(dates[0]?.end - now),
+    );
   if (prefs.date) {
     const days =
       (Date.parse(prefs.date) - Date.parse(stamp(now, zone).slice(0, 10))) /
@@ -96,7 +118,7 @@ function html(data, prefs, now, zone, status) {
  @media(max-height:55px){.compact small,.compact footer{display:none}}
  </style></head><body>
  <div class="compact"><b>${escape(summary(data, prefs, now, zone))}</b>
- <small>${escape([...limits.filter((q) => q.end).map((q) => q.title + " 초기화 " + duration(q.end - now)), ...(Number.isFinite(dates[0]?.end) ? ["쿠폰 만료 " + duration(dates[0].end - now)] : [])].join(" · ") || status)}</small>
+ <small>${escape([...limits.filter((q) => q.end).map((q) => q.title + " 초기화 " + stamp(q.end, zone).slice(5)), ...(Number.isFinite(dates[0]?.end) ? ["쿠폰 만료 " + stamp(dates[0].end, zone).slice(5)] : [])].join(" · ") || status)}</small>
  <footer>${link("billing", date ? "결제일 수정" : "결제일 등록")} ${link("usageRefresh", "새로고침")}</footer></div>
  <div class="details">
  <small>${escape(status)}</small>
@@ -322,17 +344,22 @@ function register(ctx, v, server, fallback = () => {}) {
       void notify().catch(() => {});
     }
   }, 60000);
+  const startup = setTimeout(() => {
+    if (
+      !last &&
+      !busy &&
+      ctx.extensionMode === v.ExtensionMode.Production &&
+      store.get("usage.started")
+    )
+      refresh();
+  }, 8000);
   ctx.subscriptions.push({
     dispose() {
+      clearTimeout(startup);
       disposed = true;
       clearInterval(timer);
     },
   });
-  if (
-    ctx.extensionMode === v.ExtensionMode.Production &&
-    store.get("usage.started")
-  )
-    refresh();
   if (ctx.extensionMode === v.ExtensionMode.Production)
     ctx.subscriptions.push(
       v.workspace.onDidChangeConfiguration((e) => {

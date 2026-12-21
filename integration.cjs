@@ -24,7 +24,15 @@ exports.run = async () => {
   console.log("SHELF_USAGE_OK");
   await v.commands.executeCommand("shelfKR.pin", row);
   assert.equal(api.roots().find((s) => s.id === "pins").items[0].id, row.id);
-  await v.commands.executeCommand("shelfKR.unpin", row);
+  const transfer = new v.DataTransfer();
+  api.dragAndDropController.handleDrag([{ ...row, parent: "pins" }], transfer);
+  await api.dragAndDropController.handleDrop(
+    api.roots().find((s) => s.id === "recent"),
+    transfer,
+    { isCancellationRequested: false },
+  );
+  assert.equal(api.roots().find((s) => s.id === "pins").items.length, 0);
+  console.log("SHELF_DROP_OK");
   assert.equal(api.roots().find((s) => s.id === "recent").items.length, 27);
   await v.commands.executeCommand("shelfKR.open", row);
   await new Promise((resolve) => setTimeout(resolve, 1500));

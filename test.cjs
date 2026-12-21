@@ -305,7 +305,7 @@ test("compact summary follows plan, limits, urgent coupon and billing date", () 
   };
   assert.equal(
     summary(snapshot, { date: "2027-01-10" }, now, zone),
-    "PRO · 주간 94% · 쿠폰 3! · 결제 D-7",
+    "PRO · 주간 94% (1H) · 쿠폰 3! (2H) · 결제 D-7",
   );
   assert.equal(summary(undefined, {}, now, zone), "사용량 및 갱신");
 });
@@ -423,4 +423,123 @@ test("transcript reads only visible text and requests no new turns", async () =>
   );
   assert.match(result, /question[\s\S]*response/);
   assert.doesNotMatch(result, /private/);
+});
+test("collapsed reset and earliest coupon expiration use separate clocks", () => {
+  const limits = {
+    primary: {
+      usedPercent: 10,
+      windowDurationMins: 10080,
+      resetsAt: (now + 135.5 * hour) / 1000,
+    },
+  };
+  const snapshot = {
+    rateLimits: limits,
+    rateLimitResetCredits: {
+      availableCount: 1,
+      credits: [credit("first", 107)],
+    },
+  };
+  assert.equal(
+    summary(snapshot, {}, now, zone),
+    "주간 90% (5D 15H) · 쿠폰 1 (4D 11H)",
+  );
+  assert.equal(
+    summary(snapshot, {}, now + 107 * hour - 5000, zone),
+    "주간 90% (1D 4H) · 쿠폰 1! (<1M)",
+  );
+  assert.equal(
+    summary({ rateLimits: limits }, {}, now + 136 * hour, zone),
+    "주간 갱신 중",
+  );
+  assert.equal(
+    summary(
+      {
+        rateLimitResetCredits: {
+          availableCount: 1,
+          credits: [credit("a", null)],
+        },
+      },
+      {},
+      now,
+      zone,
+    ),
+    "쿠폰 1",
+  );
+});
+test("drag preserves pin across groups and leaves agents alone", () => {
+  const { drop } = require("./model");
+  const x = { kind: "group", id: "x", ids: ["a"], color: "blue" },
+    y = { kind: "group", id: "y", ids: ["b"] };
+  const state = { groups: [x, y], pins: ["a", "b"] };
+  assert.ok(drop(state, y, x));
+  assert.equal(state.groups[1].color, "blue");
+  assert.ok(drop(state, { id: "a", parent: "x" }, { id: "b", parent: "y" }));
+  assert.deepEqual(x.ids, []);
+  assert.deepEqual(y.ids, ["a", "b"]);
+  assert.ok(
+    drop(state, { id: "b", parent: "pins" }, { id: "a", parent: "pins" }),
+  );
+  assert.deepEqual(state.pins, ["b", "a"]);
+  assert.ok(
+    drop(state, { id: "a", parent: "pins" }, { kind: "recent", id: "recent" }),
+  );
+  assert.deepEqual(state.pins, ["b"]);
+  assert.equal(drop(state, { id: "a", parent: "y", owner: "z" }, x), false);
+  assert.deepEqual(y.ids, ["a", "b"]);
+});
+test("later defers reload and avoids repeat downloads until manual reload", async (t) => {
+  const bytes = Buffer.from("test");
+  const asset = {
+    name: "codex-extension-drawer-9.0.0.vsix",
+    id: 42,
+    size: bytes.length,
+    digest:
+      "sha256:" +
+      require("node:crypto").createHash("sha256").update(bytes).digest("hex"),
+  };
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls++;
+    return url.endsWith("/latest")
+      ? Response.json({ tag_name: "v9.0.0", assets: [asset] })
+      : new Response(bytes);
+  });
+  const commands = [],
+    choices = ["업데이트", "나중에 적용", "창 다시 로드"];
+  const ctx = {
+    subscriptions: [],
+    globalStorageUri: "tmp",
+    secrets: { get: async () => "fixture" },
+    globalState: { get: () => true, update: async () => {} },
+  };
+  const v = {
+    workspace: {
+      getConfiguration: () => ({ get: () => true }),
+      fs: {
+        createDirectory: async () => {},
+        writeFile: async () => {},
+        delete: async () => {},
+      },
+    },
+    Uri: { joinPath: require("node:path").join },
+    commands: { executeCommand: async (cmd) => commands.push(cmd) },
+    window: {
+      showInformationMessage: async (msg, ...options) => {
+        const choice = choices.shift();
+        assert.ok(options.includes(choice));
+        return choice;
+      },
+    },
+  };
+  const check = require("./updates").register(ctx, v);
+  t.after(() => ctx.subscriptions.forEach((x) => x.dispose()));
+  await check(true);
+  await check(false);
+  assert.deepEqual(commands, ["workbench.extensions.installExtension"]);
+  await check(true);
+  assert.equal(calls, 2);
+  assert.deepEqual(commands, [
+    "workbench.extensions.installExtension",
+    "workbench.action.reloadWindow",
+  ]);
 });

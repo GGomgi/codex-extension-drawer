@@ -1,7 +1,7 @@
 const v = require("vscode");
 const { randomUUID } = require("node:crypto");
 const { connect, binary, route } = require("./history");
-const { toggle, move, sections } = require("./model");
+const { toggle, move, sections, drop } = require("./model");
 const editor = "chatgpt.conversationEditor";
 function activate(ctx) {
   const update = require("./updates").register(ctx, v);
@@ -61,6 +61,7 @@ function activate(ctx) {
         item.description = String(r.items.length);
         item.iconPath = new v.ThemeIcon(
           { group: "folder", pins: "pinned", recent: "history" }[r.kind],
+          r.color ? new v.ThemeColor("charts." + r.color) : undefined,
         );
       } else {
         item.id = r.parent + "/" + r.id;
@@ -150,8 +151,39 @@ function activate(ctx) {
       return item;
     },
   };
+  const mime = "application/vnd.code.tree.shelfkr.list";
+  const dragSession = randomUUID();
+  const dragAndDropController = {
+    dragMimeTypes: [mime],
+    dropMimeTypes: [mime],
+    handleDrag([row], transfer) {
+      if (!row || row.owner || (row.kind && row.kind !== "group")) return;
+      const { id, parent, kind } = row;
+      transfer.set(
+        mime,
+        new v.DataTransferItem({ dragSession, id, parent, kind }),
+      );
+    },
+    async handleDrop(target, transfer, token) {
+      const source = transfer.get(mime)?.value;
+      if (token.isCancellationRequested || source?.dragSession !== dragSession)
+        return;
+      if (
+        !source.kind &&
+        !roots()
+          .find((g) => g.id === source.parent)
+          ?.items.some((r) => r.id === source.id)
+      )
+        return;
+      if (drop(state, source, target)) {
+        await ctx.workspaceState.update("layout2", state);
+        event.fire();
+      }
+    },
+  };
   const view = v.window.createTreeView("shelfKR.list", {
     treeDataProvider: provider,
+    dragAndDropController,
     showCollapseAll: true,
   });
   const readUsage = require("./usage").reader();
@@ -304,6 +336,22 @@ function activate(ctx) {
     }
     const group = state.groups.find((g) => g.id === r?.id);
     if (id === "create") await editGroup();
+    if (id === "color" && group) {
+      const colors = {
+        기본: null,
+        파랑: "blue",
+        초록: "green",
+        노랑: "yellow",
+        주황: "orange",
+        빨강: "red",
+        보라: "purple",
+      };
+      const label = await v.window.showQuickPick(Object.keys(colors), {
+        placeHolder: group.name + " 그룹 색상",
+      });
+      if (!label) return;
+      group.color = colors[label];
+    }
     if (id === "rename" && group) await editGroup(group);
     if (id === "remove" && group) {
       if (
@@ -375,6 +423,12 @@ function activate(ctx) {
   view.message = "Codex 대화를 불러오는 중…";
   if (view.visible) refresh();
   if (ctx.extensionMode === v.ExtensionMode.Test)
-    return { refresh, list: () => rows, roots, provider };
+    return {
+      refresh,
+      list: () => rows,
+      roots,
+      provider,
+      dragAndDropController,
+    };
 }
 module.exports = { activate };
