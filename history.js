@@ -132,6 +132,10 @@ function connect(exe, onClose) {
       await this.ready();
       return readPages(call, undefined, true);
     },
+    async search(row, query, token) {
+      await this.ready();
+      return require("./activity").search(call, row, query, token);
+    },
     async transcript(row) {
       await this.ready();
       return require("./agents").transcript(call, row);

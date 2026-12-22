@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -120,6 +120,24 @@
         "title": "캘린더로 내보내기",
         "category": "Codex 확장서랍",
         "icon": "$(export)"
+      },
+      {
+        "command": "shelfKR.bodySearch",
+        "title": "대화 본문 통합 검색",
+        "category": "Codex 확장서랍",
+        "icon": "$(search-fuzzy)"
+      },
+      {
+        "command": "shelfKR.markAll",
+        "title": "모두 읽음으로 표시",
+        "category": "Codex 확장서랍",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "shelfKR.display",
+        "title": "사이드바 표시 및 알림 설정",
+        "category": "Codex 확장서랍",
+        "icon": "$(settings-gear)"
       }
     ],
     "viewsContainers": {
@@ -194,6 +212,21 @@
           "command": "shelfKR.calendar",
           "when": "view == shelfKR.usage",
           "group": "more"
+        },
+        {
+          "command": "shelfKR.bodySearch",
+          "when": "view == shelfKR.list",
+          "group": "1_options"
+        },
+        {
+          "command": "shelfKR.markAll",
+          "when": "view == shelfKR.list",
+          "group": "1_options"
+        },
+        {
+          "command": "shelfKR.display",
+          "when": "view == shelfKR.list",
+          "group": "1_options"
         }
       ],
       "commandPalette": [
@@ -413,6 +446,42 @@
           "type": "boolean",
           "default": false,
           "description": "완료로 확인된 하위 에이전트와 그 하위 항목을 숨깁니다."
+        },
+        "shelfKR.showStatus": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "대화 및 하위 에이전트의 작업 상태를 표시합니다."
+        },
+        "shelfKR.showUnread": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "확장서랍이 감지한 새 답변을 표시합니다."
+        },
+        "shelfKR.showAge": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "마지막 활동 후 경과 시간을 표시합니다."
+        },
+        "shelfKR.showAgentCount": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "표시된 직속 하위 에이전트 수와 완료 수를 표시합니다."
+        },
+        "shelfKR.notifyDone": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "대화 작업 완료 시 알립니다. 목록을 연 뒤에는 숨겨도 조회합니다."
+        },
+        "shelfKR.notifyApproval": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "승인 대기 신호를 받으면 알립니다. 목록을 연 뒤에는 숨겨도 조회합니다."
         }
       }
     }

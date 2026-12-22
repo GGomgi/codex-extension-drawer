@@ -632,3 +632,89 @@ test("download progress reflects streamed byte count", async (t) => {
   await download(asset, "test", (n) => progress.push(n));
   assert.deepEqual(progress, [42, 100]);
 });
+const { activity, apply, observe, search } = require("./activity");
+test("completion, unseen answers, focused tabs and duplicate refreshes", () => {
+  const initial = observe(
+    undefined,
+    { status: "완료", turn: "a", reply: "1" },
+    false,
+  );
+  assert.equal(initial.notify, undefined);
+  assert.equal(initial.record.unread, false);
+  const next = { status: "완료", turn: "b", reply: "2" };
+  const change = observe(initial.record, next, false);
+  assert.equal(change.notify, "완료");
+  assert.equal(change.record.unread, true);
+  const same = observe(change.record, next, false);
+  assert.equal(same.notify, undefined);
+  assert.equal(same.record.unread, true);
+  assert.equal(observe(same.record, next, true).record.unread, false);
+  assert.equal(observe(initial.record, next, true).record.unread, false);
+});
+test("approval requires active flag, takes precedence and is announced once", () => {
+  const row = metadata({
+    status: { type: "active", activeFlags: ["waitingOnApproval"] },
+  });
+  apply(row, { state: "완료" });
+  const waiting = observe(undefined, row, false);
+  assert.equal(waiting.notify, "승인 대기");
+  assert.equal(observe(waiting.record, row, false).notify, undefined);
+  assert.equal(
+    metadata({
+      status: { type: "active", activeFlags: ["waitingOnUserInput"] },
+    }).status,
+    "답변 대기",
+  );
+  const stale = {};
+  apply(stale, { state: "시작됨", mtime: 0 });
+  assert.equal(stale.status, "상태 미확인");
+});
+test("bounded activity ignores tool and progress text, retains only event stamps", () => {
+  const chunk = [
+    { type: "task_started", turn_id: "abc" },
+    { type: "agent_message", message: "secret", phase: "commentary" },
+    { type: "token_count" },
+  ]
+    .map((payload) => JSON.stringify({ type: "event_msg", payload }))
+    .join("\n");
+  const info = activity(chunk);
+  assert.deepEqual(info, { state: "시작됨", turn: "abc" });
+  const row = {};
+  apply(row, { ...info, mtime: Date.now() });
+  assert.equal(row.status, "진행 중");
+  assert.equal(
+    activity(chunk + '\n{"type":"event_msg","payload":{"type":"turn_aborted"}}')
+      .state,
+    "중단",
+  );
+});
+test("body search follows pages, ignores tools and stops on cancel", async () => {
+  let calls = 0;
+  const call = async (method, p) => {
+    assert.equal(method, "thread/turns/list");
+    calls++;
+    return p.cursor
+      ? {
+          data: [
+            {
+              items: [
+                {
+                  type: "userMessage",
+                  content: [{ type: "text", text: "테스트 AbC" }],
+                },
+              ],
+            },
+          ],
+        }
+      : {
+          data: [{ items: [{ type: "commandExecution", text: "abc" }] }],
+          nextCursor: "two",
+        };
+  };
+  assert.equal(await search(call, { id: a }, "abc", {}), "테스트 AbC");
+  assert.equal(
+    await search(call, { id: a }, "abc", { isCancellationRequested: true }),
+    undefined,
+  );
+  assert.equal(calls, 2);
+});

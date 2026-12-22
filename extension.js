@@ -28,6 +28,137 @@ function activate(ctx) {
       },
     }),
   );
+  const activity = require("./activity");
+  const records = ctx.workspaceState.get("activity1", {});
+  const settings = () => v.workspace.getConfiguration("shelfKR");
+  function activeId() {
+    if (!v.window.state.focused) return;
+    const uri = v.window.tabGroups.activeTabGroup.activeTab?.input?.uri;
+    if (uri?.scheme === scheme) return uri.query;
+    if (uri?.scheme === "openai-codex" && uri.authority === "route")
+      return uri.path.split("/").pop();
+  }
+  function markRead(id) {
+    if (!records[id]?.unread) return;
+    records[id].unread = false;
+    void ctx.workspaceState.update("activity1", records);
+    event.fire();
+  }
+  function track(list) {
+    const current = activeId();
+    const config = settings();
+    const notices = [];
+    let dirty = false;
+    for (const row of list) {
+      const prev = records[row.id];
+      const { record, notify } = activity.observe(
+        prev,
+        row,
+        current === row.id,
+      );
+      if (JSON.stringify(prev) !== JSON.stringify(record)) {
+        records[row.id] = record;
+        dirty = true;
+      }
+      if (
+        notify &&
+        config.get(notify === "승인 대기" ? "notifyApproval" : "notifyDone") &&
+        (!row.owner || notify === "승인 대기")
+      )
+        notices.push({ row, notify });
+    }
+    if (dirty) void ctx.workspaceState.update("activity1", records);
+    for (const status of ["승인 대기", "완료"]) {
+      const items = notices.filter((n) => n.notify === status);
+      if (!items.length) continue;
+      const first = items[0].row;
+      const message =
+        "확장서랍 · " +
+        status +
+        " · " +
+        first.name +
+        (items.length > 1 ? " 외 " + (items.length - 1) + "건" : "");
+      void v.window
+        .showInformationMessage(
+          message,
+          items.length > 1 ? "목록 보기" : "열기",
+        )
+        .then(async (choice) => {
+          if (!choice) return;
+          if (items.length > 1)
+            return v.commands.executeCommand("shelfKR.list.focus");
+          const found =
+            rows.find((r) => r.id === first.id) || index.get(first.id);
+          if (found) return v.commands.executeCommand("shelfKR.open", found);
+        });
+    }
+  }
+  async function bodySearch() {
+    const query = (
+      await v.window.showInputBox({
+        prompt: "제목·경로·요청·응답 검색",
+        placeHolder: "검색어 입력 후 Enter",
+      })
+    )
+      ?.trim()
+      .replace(/\s+/g, " ");
+    if (!query) return;
+    if (!rows.length) await refresh();
+    const list = [...rows, ...index.values()];
+    const hits = [];
+    let skipped = 0;
+    const done = await v.window.withProgress(
+      {
+        location: v.ProgressLocation.Notification,
+        title: "확장서랍 · 대화 검색",
+        cancellable: true,
+      },
+      async (p, token) => {
+        for (const [i, row] of list.entries()) {
+          if (token.isCancellationRequested) return false;
+          p.report({
+            message: i + 1 + " / " + list.length,
+            increment: 100 / list.length,
+          });
+          let detail = activity.snippet(
+            row.name + " " + (row.cwd || ""),
+            query,
+          );
+          if (!detail)
+            try {
+              detail = await server().search(row, query, token);
+            } catch {
+              skipped++;
+            }
+          if (detail)
+            hits.push({
+              label: row.name,
+              description: row.owner ? "하위 에이전트" : row.cwd,
+              detail,
+              row,
+            });
+        }
+        return !token.isCancellationRequested;
+      },
+    );
+    if (!done) return;
+    const message =
+      "검색 결과 " +
+      hits.length +
+      "건" +
+      (skipped ? " · 조회 실패 " + skipped + "건" : "");
+    if (!hits.length) return v.window.showInformationMessage(message);
+    const pick = await v.window.showQuickPick(hits, {
+      placeHolder: message,
+      matchOnDetail: true,
+      matchOnDescription: true,
+    });
+    if (
+      pick &&
+      (rows.some((r) => r.id === pick.row.id) || index.has(pick.row.id))
+    )
+      return open(pick.row);
+  }
   function describe() {
     view.description = [String(rows.length), compact]
       .filter(Boolean)
@@ -85,6 +216,7 @@ function activate(ctx) {
           r.cwd,
           new Date(r.updated * 1000).toLocaleString(),
         ].join("\n");
+        const config = settings();
         const minutes = Math.floor((Date.now() / 1000 - r.updated) / 60);
         item.description =
           minutes < 1
@@ -94,10 +226,12 @@ function activate(ctx) {
               : minutes < 1440
                 ? Math.floor(minutes / 60) + "시간"
                 : Math.floor(minutes / 1440) + "일";
-        if (v.workspace.getConfiguration("shelfKR").get("contextUsage")) {
+        if (!config.get("showAge")) item.description = "";
+        if (config.get("contextUsage")) {
           const c = r.context;
-          item.description =
-            (c ? c.percent + "% 사용" : "—") + " · " + item.description;
+          item.description = [c ? c.percent + "% 사용" : "—", item.description]
+            .filter(Boolean)
+            .join(" · ");
           item.tooltip +=
             "\n" +
             (c
@@ -126,11 +260,7 @@ function activate(ctx) {
           item.iconPath = new v.ThemeIcon(
             r.status === "완료" ? "check" : "hubot",
           );
-          item.description = [
-            r.role,
-            r.status || "상태 미확인",
-            item.description,
-          ]
+          item.description = [r.role, item.description]
             .filter(Boolean)
             .join(" · ");
           item.tooltip = [
@@ -144,9 +274,42 @@ function activate(ctx) {
             .join("\n");
           item.command.title = "하위 에이전트 기록 보기";
         }
-        if (agents.has(r.id))
-          item.description =
-            "하위 " + agents.get(r.id).length + " · " + item.description;
+        const parts = [];
+        if (config.get("showUnread") && records[r.id]?.unread) {
+          item.iconPath = new v.ThemeIcon(
+            "circle-filled",
+            new v.ThemeColor("charts.blue"),
+          );
+          item.tooltip += "\n읽지 않은 답변";
+          parts.push("새 답변");
+        }
+        if (config.get("showStatus") && r.status && r.status !== "대기") {
+          parts.push(r.status);
+          if (!r.owner) item.tooltip += "\n" + r.status;
+          if (r.status === "진행 중" || r.status === "승인 대기") {
+            const waiting = r.status === "승인 대기";
+            item.iconPath = new v.ThemeIcon(
+              waiting ? "bell" : "sync~spin",
+              new v.ThemeColor(waiting ? "charts.orange" : "charts.green"),
+            );
+          }
+        }
+        const sub = agents.get(r.id);
+        if (sub && config.get("showAgentCount")) {
+          const done = sub.filter((a) => a.status === "완료").length;
+          parts.push(
+            "하위 " + (config.get("showStatus") ? done + "/" : "") + sub.length,
+          );
+          item.tooltip +=
+            "\n표시된 직속 하위 에이전트 " +
+            sub.length +
+            "개 중 " +
+            done +
+            "개 완료";
+        }
+        item.description = [...parts, item.description]
+          .filter(Boolean)
+          .join(" · ");
       }
       return item;
     },
@@ -222,7 +385,16 @@ function activate(ctx) {
       const nested = require("./agents").children(next, sub, false);
       const related = [...nested.values()].flat();
       const combined = [...next, ...related];
-      if (v.workspace.getConfiguration("shelfKR").get("contextUsage"))
+      if (
+        [
+          "contextUsage",
+          "showStatus",
+          "showUnread",
+          "notifyDone",
+          "notifyApproval",
+          "hideCompletedAgents",
+        ].some((k) => settings.get(k))
+      )
         await readUsage(combined);
       else for (const row of combined) delete row.file;
       if (disposed) return;
@@ -234,6 +406,7 @@ function activate(ctx) {
       );
       const previous = index;
       index = new Map([...agents.values()].flat().map((x) => [x.id, x]));
+      track([...rows, ...index.values()]);
       for (const doc of v.workspace.textDocuments)
         if (
           doc.uri.scheme === scheme &&
@@ -286,6 +459,7 @@ function activate(ctx) {
         viewColumn: v.ViewColumn.One,
         preview: false,
       });
+      markRead(row.id);
       return;
     }
     const uri = v.Uri.parse(route(row.id));
@@ -295,6 +469,7 @@ function activate(ctx) {
       preview: false,
       preserveFocus: false,
     });
+    markRead(row.id);
   }
   async function editGroup(group) {
     const name = (
@@ -320,6 +495,19 @@ function activate(ctx) {
     if (id === "fresh")
       return v.commands.executeCommand("chatgpt.newCodexPanel");
     if (id === "open") return open(r);
+    if (id === "bodySearch") return bodySearch();
+    if (id === "display")
+      return v.commands.executeCommand(
+        "workbench.action.openSettings",
+        "@ext:local-shelf.thread-shelf-kr",
+      );
+    if (id === "markAll") {
+      for (const r of [...rows, ...index.values()])
+        if (records[r.id]) records[r.id].unread = false;
+      await ctx.workspaceState.update("activity1", records);
+      event.fire();
+      return;
+    }
     if (id === "find") {
       const pick = await v.window.showQuickPick(
         [...rows, ...index.values()].map((row) => ({
@@ -400,11 +588,19 @@ function activate(ctx) {
       ),
     );
   const timer = setInterval(() => {
-    if (view.visible) refresh();
+    if (
+      view.visible ||
+      ((settings().get("notifyDone") || settings().get("notifyApproval")) &&
+        rows.length)
+    )
+      refresh();
   }, 15000);
   ctx.subscriptions.push(
     view,
     event,
+    v.window.tabGroups.onDidChangeTabs(() => markRead(activeId())),
+    v.window.tabGroups.onDidChangeTabGroups(() => markRead(activeId())),
+    v.window.onDidChangeWindowState(() => markRead(activeId())),
     view.onDidChangeVisibility((e) => {
       if (e.visible) refresh();
     }),
@@ -429,6 +625,7 @@ function activate(ctx) {
       roots,
       provider,
       dragAndDropController,
+      search: (r, q) => server().search(r, q, {}),
     };
 }
 module.exports = { activate };

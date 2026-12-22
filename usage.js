@@ -1,3 +1,4 @@
+const { activity, apply } = require("./activity");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
@@ -54,7 +55,7 @@ function reader(
     if (!st.isFile()) return;
     const key = st.mtimeMs + "-" + st.size;
     if (cache.get(file)?.key === key) {
-      if (row.owner) row.status ??= cache.get(file).state;
+      apply(row, cache.get(file).info);
       return cache.get(file).value;
     }
     const handle = await fs.open(file, "r");
@@ -62,10 +63,10 @@ function reader(
       let end = st.size,
         rest = "",
         value,
-        state;
+        info = { mtime: st.mtimeMs };
       for (
         let i = 0;
-        i < 8 && end > 0 && (value === undefined || (row.owner && !state));
+        i < 8 && end > 0 && (value === undefined || !info.state || !info.reply);
         i++
       ) {
         const size = Math.min(end, 65536);
@@ -79,12 +80,18 @@ function reader(
           continue;
         }
         if (value === undefined) value = latest(chunk.slice(pos + 1));
-        if (row.owner && !state)
-          state = require("./agents").lastState(chunk.slice(pos + 1));
+        if (!info.state || !info.reply) {
+          const found = activity(chunk.slice(pos + 1));
+          if (!info.state && found.state) {
+            info.state = found.state;
+            info.turn = found.turn;
+          }
+          info.reply ??= found.reply;
+        }
         rest = chunk.slice(0, pos);
       }
-      cache.set(file, { key, value, state });
-      if (row.owner) row.status ??= state;
+      cache.set(file, { key, value, info });
+      apply(row, info);
       return value;
     } finally {
       await handle.close();

@@ -14,10 +14,45 @@ exports.run = async () => {
   assert.equal(children.length, 2);
   assert.equal(children[0].status, "완료");
   assert.equal(api.provider.getTreeItem(row).collapsibleState, 1);
+  const fs = require("node:fs");
+  const home = process.env.CODEX_HOME;
+  assert.match(home, /shelf-test-/);
+  const dir = home + "/sessions/2026/12/20/";
+  const log =
+    dir + fs.readdirSync(dir).find((n) => n.endsWith(row.id + ".jsonl"));
+  const append = (payload) =>
+    fs.appendFileSync(
+      log,
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        type: "event_msg",
+        payload,
+      }) + "\n",
+    );
+  const turn_id = require("node:crypto").randomUUID();
+  append({ type: "task_started", turn_id });
+  const description = () =>
+    api.provider.getTreeItem(api.list().find((x) => x.id === row.id))
+      .description;
+  await api.refresh();
+  assert.match(description(), /진행 중/);
+  append({ type: "agent_message", message: "새 테스트 답변" });
+  append({
+    type: "task_complete",
+    turn_id,
+    last_agent_message: "새 테스트 답변",
+  });
+  await api.refresh();
+  assert.match(description(), /새 답변 · 완료/);
+  await v.commands.executeCommand("shelfKR.markAll");
+  assert.doesNotMatch(description(), /새 답변/);
+  console.log("SHELF_ACTIVITY_OK");
   await v.commands.executeCommand("shelfKR.open", children[0]);
   const record = v.window.activeTextEditor.document;
   assert.equal(record.uri.scheme, "drawer-agent");
   assert.match(record.getText(), /하위 작업 결과/);
+  assert.match(await api.search(children[0], "하위 작업"), /하위 작업 결과/);
+  assert.match(api.provider.getTreeItem(row).description, /하위 2\/2/);
   console.log("SHELF_AGENT_OK", children.length);
   await v.commands.executeCommand("shelfKR.usage.focus");
   await v.commands.executeCommand("shelfKR.usageRefresh");

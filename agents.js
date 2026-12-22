@@ -1,7 +1,7 @@
 function metadata(t) {
   const spawn = (t.source?.subAgent || t.source?.subagent)?.thread_spawn;
   const owner = t.parentThreadId || spawn?.parent_thread_id;
-  if (!owner) return {};
+
   const flags = t.status?.activeFlags || [];
   const status = flags.includes("waitingOnApproval")
     ? "승인 대기"
@@ -10,6 +10,7 @@ function metadata(t) {
       : { active: "진행 중", idle: "대기", systemError: "오류" }[
           t.status?.type
         ];
+  if (!owner) return status ? { status } : {};
   return {
     owner,
     nick: t.agentNickname || spawn?.agent_nickname,
@@ -37,26 +38,7 @@ function children(rows, agents, hideDone) {
   return result;
 }
 function lastState(chunk) {
-  for (const line of chunk.split("\n").reverse()) {
-    if (
-      !/task_complete|task_started|turn_aborted|turn_complete|turn_started/.test(
-        line,
-      )
-    )
-      continue;
-    try {
-      const e = JSON.parse(line);
-      if (e.type !== "event_msg") continue;
-      const s = {
-        task_complete: "완료",
-        turn_complete: "완료",
-        turn_aborted: "중단",
-        task_started: "시작됨",
-        turn_started: "시작됨",
-      }[e.payload.type];
-      if (s) return s;
-    } catch {}
-  }
+  return require("./activity").activity(chunk).state;
 }
 async function transcript(call, row) {
   let cursor = null,
