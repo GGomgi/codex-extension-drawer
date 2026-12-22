@@ -1,3 +1,4 @@
+const ui = require("./presentation");
 const v = require("vscode");
 const { randomUUID } = require("node:crypto");
 const { connect, binary, route } = require("./history");
@@ -15,6 +16,7 @@ function activate(ctx) {
   let agents = new Map(),
     index = new Map(),
     compact = "";
+  const resolveAgents = ui.resolver();
   const docs = new v.EventEmitter();
   const scheme = "drawer-agent";
   ctx.subscriptions.push(
@@ -62,13 +64,19 @@ function activate(ctx) {
       }
       if (
         notify &&
-        config.get(notify === "승인 대기" ? "notifyApproval" : "notifyDone") &&
-        (!row.owner || notify === "승인 대기")
+        config.get(
+          notify === "승인 대기"
+            ? "notifyApproval"
+            : notify === "답변 대기"
+              ? "notifyInput"
+              : "notifyDone",
+        ) &&
+        (!row.owner || ui.waiting(notify))
       )
         notices.push({ row, notify });
     }
     if (dirty) void ctx.workspaceState.update("activity1", records);
-    for (const status of ["승인 대기", "완료"]) {
+    for (const status of ["승인 대기", "답변 대기", "완료"]) {
       const items = notices.filter((n) => n.notify === status);
       if (!items.length) continue;
       const first = items[0].row;
@@ -159,12 +167,27 @@ function activate(ctx) {
     )
       return open(pick.row);
   }
+  // A WebviewView restored collapsed has no title API until it is first expanded.
+  const bottom = v.window.createStatusBarItem(
+    "shelfKR.summary",
+    v.StatusBarAlignment.Left,
+    100,
+  );
+  bottom.name = "확장서랍 사용량";
+  bottom.command = "shelfKR.usage.focus";
+  ctx.subscriptions.push(bottom);
   function describe() {
-    view.description = [String(rows.length), compact]
-      .filter(Boolean)
-      .join(" · ");
+    view.description = String(rows.length);
+    if (compact && view.visible) {
+      bottom.text = compact;
+      bottom.tooltip = compact + " · 사용량 및 갱신 열기";
+      bottom.show();
+    } else bottom.hide();
   }
-  const roots = () => sections(rows, state);
+  const roots = () => [
+    ...(settings().get("showStatus") ? ui.attention(rows, index) : []),
+    ...sections(rows, state),
+  ];
   const provider = {
     onDidChangeTreeData: event.event,
     getChildren(parent) {
@@ -184,14 +207,19 @@ function activate(ctx) {
     getTreeItem(r) {
       const item = new v.TreeItem(
         r.name,
-        r.kind ? 2 : agents.has(r.id) ? 1 : 0,
+        r.kind ? 2 : r.parent !== "attention" && agents.has(r.id) ? 1 : 0,
       );
       if (r.kind) {
         item.id = r.id;
         item.contextValue = r.kind;
         item.description = String(r.items.length);
         item.iconPath = new v.ThemeIcon(
-          { group: "folder", pins: "pinned", recent: "history" }[r.kind],
+          {
+            attention: "bell",
+            group: "folder",
+            pins: "pinned",
+            recent: "history",
+          }[r.kind],
           r.color ? new v.ThemeColor("charts." + r.color) : undefined,
         );
       } else {
@@ -217,6 +245,7 @@ function activate(ctx) {
           new Date(r.updated * 1000).toLocaleString(),
         ].join("\n");
         const config = settings();
+        const detail = config.get("listMode") === "detail";
         const minutes = Math.floor((Date.now() / 1000 - r.updated) / 60);
         item.description =
           minutes < 1
@@ -229,7 +258,10 @@ function activate(ctx) {
         if (!config.get("showAge")) item.description = "";
         if (config.get("contextUsage")) {
           const c = r.context;
-          item.description = [c ? c.percent + "% 사용" : "—", item.description]
+          item.description = [
+            c ? c.percent + (detail ? "% 사용" : "%") : detail ? "—" : "",
+            item.description,
+          ]
             .filter(Boolean)
             .join(" · ");
           item.tooltip +=
@@ -241,19 +273,6 @@ function activate(ctx) {
                 c.max.toLocaleString() +
                 " 토큰"
               : "컨텍스트 기록 없음");
-          if (c)
-            item.iconPath = new v.ThemeIcon(
-              pinned ? "pinned" : "comment",
-              new v.ThemeColor(
-                c.percent >= 90
-                  ? "errorForeground"
-                  : c.percent >= 75
-                    ? "editorWarning.foreground"
-                    : c.percent >= 50
-                      ? "charts.blue"
-                      : "charts.green",
-              ),
-            );
         }
         if (r.owner) {
           item.contextValue = "agent";
@@ -275,6 +294,7 @@ function activate(ctx) {
           item.command.title = "하위 에이전트 기록 보기";
         }
         const parts = [];
+        const status = config.get("showStatus") ? r.status : undefined;
         if (config.get("showUnread") && records[r.id]?.unread) {
           item.iconPath = new v.ThemeIcon(
             "circle-filled",
@@ -283,29 +303,25 @@ function activate(ctx) {
           item.tooltip += "\n읽지 않은 답변";
           parts.push("새 답변");
         }
-        if (config.get("showStatus") && r.status && r.status !== "대기") {
-          parts.push(r.status);
-          if (!r.owner) item.tooltip += "\n" + r.status;
-          if (r.status === "진행 중" || r.status === "승인 대기") {
-            const waiting = r.status === "승인 대기";
-            item.iconPath = new v.ThemeIcon(
-              waiting ? "bell" : "sync~spin",
-              new v.ThemeColor(waiting ? "charts.orange" : "charts.green"),
-            );
+        if (status) {
+          if (!r.owner) item.tooltip += "\n" + status;
+          if (ui.icons[status]) {
+            const [icon, color] = ui.icons[status];
+            item.iconPath = new v.ThemeIcon(icon, new v.ThemeColor(color));
           }
+          if (ui.waiting(status)) item.label = "[" + status + "] " + r.name;
+          else if (detail || ["진행 중", "중단", "오류"].includes(status))
+            parts.unshift(status);
+        }
+        if (r.parent === "attention") {
+          item.contextValue = "attentionItem";
+          if (r.owner) parts.unshift("하위");
         }
         const sub = agents.get(r.id);
         if (sub && config.get("showAgentCount")) {
-          const done = sub.filter((a) => a.status === "완료").length;
-          parts.push(
-            "하위 " + (config.get("showStatus") ? done + "/" : "") + sub.length,
-          );
-          item.tooltip +=
-            "\n표시된 직속 하위 에이전트 " +
-            sub.length +
-            "개 중 " +
-            done +
-            "개 완료";
+          const progress = ui.progress(sub, detail, config.get("showStatus"));
+          parts.push(progress.label);
+          item.tooltip += "\n" + progress.tooltip;
         }
         item.description = [...parts, item.description]
           .filter(Boolean)
@@ -320,7 +336,13 @@ function activate(ctx) {
     dragMimeTypes: [mime],
     dropMimeTypes: [mime],
     handleDrag([row], transfer) {
-      if (!row || row.owner || (row.kind && row.kind !== "group")) return;
+      if (
+        !row ||
+        row.parent === "attention" ||
+        row.owner ||
+        (row.kind && row.kind !== "group")
+      )
+        return;
       const { id, parent, kind } = row;
       transfer.set(
         mime,
@@ -329,7 +351,12 @@ function activate(ctx) {
     },
     async handleDrop(target, transfer, token) {
       const source = transfer.get(mime)?.value;
-      if (token.isCancellationRequested || source?.dragSession !== dragSession)
+      if (
+        target?.id === "attention" ||
+        target?.parent === "attention" ||
+        token.isCancellationRequested ||
+        source?.dragSession !== dragSession
+      )
         return;
       if (
         !source.kind &&
@@ -392,11 +419,18 @@ function activate(ctx) {
           "showUnread",
           "notifyDone",
           "notifyApproval",
+          "notifyInput",
           "hideCompletedAgents",
         ].some((k) => settings.get(k))
       )
         await readUsage(combined);
       else for (const row of combined) delete row.file;
+      if (
+        !disposed &&
+        related.length &&
+        (settings.get("showStatus") || settings.get("hideCompletedAgents"))
+      )
+        await resolveAgents(related, (id) => server().latestTurn(id));
       if (disposed) return;
       rows = next;
       agents = require("./agents").children(
@@ -495,6 +529,14 @@ function activate(ctx) {
     if (id === "fresh")
       return v.commands.executeCommand("chatgpt.newCodexPanel");
     if (id === "open") return open(r);
+    if (id === "changeMode") {
+      const config = settings();
+      return config.update(
+        "listMode",
+        config.get("listMode") === "detail" ? "compact" : "detail",
+        v.ConfigurationTarget.Global,
+      );
+    }
     if (id === "bodySearch") return bodySearch();
     if (id === "display")
       return v.commands.executeCommand(
@@ -590,7 +632,9 @@ function activate(ctx) {
   const timer = setInterval(() => {
     if (
       view.visible ||
-      ((settings().get("notifyDone") || settings().get("notifyApproval")) &&
+      ((settings().get("notifyDone") ||
+        settings().get("notifyInput") ||
+        settings().get("notifyApproval")) &&
         rows.length)
     )
       refresh();
@@ -602,6 +646,7 @@ function activate(ctx) {
     v.window.tabGroups.onDidChangeTabGroups(() => markRead(activeId())),
     v.window.onDidChangeWindowState(() => markRead(activeId())),
     view.onDidChangeVisibility((e) => {
+      describe();
       if (e.visible) refresh();
     }),
     v.workspace.onDidChangeConfiguration((e) => {

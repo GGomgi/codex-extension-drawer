@@ -132,6 +132,17 @@ function connect(exe, onClose) {
       await this.ready();
       return readPages(call, undefined, true);
     },
+    async latestTurn(threadId) {
+      await this.ready();
+      const page = await call("thread/turns/list", {
+        threadId,
+        itemsView: "summary",
+        deferImages: true,
+        sortDirection: "desc",
+        limit: 1,
+      });
+      return page.data?.[0];
+    },
     async search(row, query, token) {
       await this.ready();
       return require("./activity").search(call, row, query, token);

@@ -43,7 +43,21 @@ exports.run = async () => {
     last_agent_message: "새 테스트 답변",
   });
   await api.refresh();
-  assert.match(description(), /새 답변 · 완료/);
+  assert.match(description(), /새 답변/);
+  assert.doesNotMatch(description(), /완료/);
+  const current = api.list().find((x) => x.id === row.id);
+  current.status = "답변 대기";
+  const attention = api.provider.getChildren()[0];
+  assert.equal(attention.kind, "attention");
+  const shortcut = api.provider.getChildren(attention)[0];
+  const waitItem = api.provider.getTreeItem(shortcut);
+  assert.match(waitItem.label, /답변 대기/);
+  assert.equal(waitItem.iconPath.id, "question");
+  current.status = "승인 대기";
+  assert.equal(api.provider.getTreeItem(current).iconPath.id, "bell");
+  current.status = "완료";
+  assert.ok(!api.roots().some((x) => x.id === "attention"));
+  console.log("SHELF_ATTENTION_OK");
   await v.commands.executeCommand("shelfKR.markAll");
   assert.doesNotMatch(description(), /새 답변/);
   console.log("SHELF_ACTIVITY_OK");
@@ -52,7 +66,13 @@ exports.run = async () => {
   assert.equal(record.uri.scheme, "drawer-agent");
   assert.match(record.getText(), /하위 작업 결과/);
   assert.match(await api.search(children[0], "하위 작업"), /하위 작업 결과/);
-  assert.match(api.provider.getTreeItem(row).description, /하위 2\/2/);
+  assert.doesNotMatch(api.provider.getTreeItem(row).description, /하위/);
+  await v.commands.executeCommand("shelfKR.changeMode");
+  try {
+    assert.match(api.provider.getTreeItem(row).description, /하위 2\/2/);
+  } finally {
+    await v.commands.executeCommand("shelfKR.changeMode");
+  }
   console.log("SHELF_AGENT_OK", children.length);
   await v.commands.executeCommand("shelfKR.usage.focus");
   await v.commands.executeCommand("shelfKR.usageRefresh");

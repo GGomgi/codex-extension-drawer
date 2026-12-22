@@ -60,6 +60,7 @@ function reader(
     }
     const handle = await fs.open(file, "r");
     try {
+      const answered = new Set();
       let end = st.size,
         rest = "",
         value,
@@ -81,7 +82,7 @@ function reader(
         }
         if (value === undefined) value = latest(chunk.slice(pos + 1));
         if (!info.state || !info.reply) {
-          const found = activity(chunk.slice(pos + 1));
+          const found = activity(chunk.slice(pos + 1), answered);
           if (!info.state && found.state) {
             info.state = found.state;
             info.turn = found.turn;

@@ -1,12 +1,28 @@
 // Only retain event identifiers and timestamps, never message content.
-function activity(chunk) {
+function activity(chunk, answered = new Set()) {
   const result = {};
   for (const line of chunk.split("\n").reverse()) {
-    if (!line.includes("event_msg")) continue;
+    if (!line.includes("event_msg") && !line.includes("function_call"))
+      continue;
     let event;
     try {
       event = JSON.parse(line);
     } catch {
+      continue;
+    }
+    // Scan newest to oldest, including matching tool results across read boundaries.
+    if (event.type === "response_item" && !result.state) {
+      const call = event.payload;
+      if (call?.call_id && call.type === "function_call_output")
+        answered.add(call.call_id);
+      if (
+        call?.call_id &&
+        call.type === "function_call" &&
+        call.name === "request_user_input" &&
+        !answered.has(call.call_id)
+      ) {
+        result.state = "답변 대기";
+      }
       continue;
     }
     if (event.type !== "event_msg" || !event.payload) continue;
@@ -35,6 +51,10 @@ function activity(chunk) {
 function apply(row, info) {
   row.reply = info.reply;
   row.turn = info.turn;
+  if (info.state === "답변 대기" && (!row.status || row.status === "진행 중")) {
+    row.status = "답변 대기";
+    return;
+  }
   if (row.status && row.status !== "대기") return;
   if (info.state === "시작됨") {
     if (!row.status)
@@ -46,7 +66,8 @@ function observe(previous, row, focused) {
   const changed = !!previous && !!row.reply && previous.reply !== row.reply;
   const unread = !focused && (changed || !!previous?.unread);
   const status = row.status;
-  const approval = status === "승인 대기" && previous?.status !== status;
+  const approval =
+    require("./presentation").waiting(status) && previous?.status !== status;
   const completed =
     previous &&
     status === "완료" &&

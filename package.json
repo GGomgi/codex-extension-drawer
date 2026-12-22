@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -138,6 +138,12 @@
         "title": "사이드바 표시 및 알림 설정",
         "category": "Codex 확장서랍",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "shelfKR.changeMode",
+        "title": "간략 보기 / 상세 보기 전환",
+        "category": "Codex 확장서랍",
+        "icon": "$(list-flat)"
       }
     ],
     "viewsContainers": {
@@ -227,6 +233,11 @@
           "command": "shelfKR.display",
           "when": "view == shelfKR.list",
           "group": "1_options"
+        },
+        {
+          "command": "shelfKR.changeMode",
+          "when": "view == shelfKR.list",
+          "group": "1_options@1"
         }
       ],
       "commandPalette": [
@@ -482,6 +493,26 @@
           "default": true,
           "scope": "application",
           "description": "승인 대기 신호를 받으면 알립니다. 목록을 연 뒤에는 숨겨도 조회합니다."
+        },
+        "shelfKR.listMode": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "detail"
+          ],
+          "enumDescriptions": [
+            "완료 문구와 비활성 하위 개수를 숨깁니다.",
+            "상태와 하위 개수를 모두 표시합니다."
+          ],
+          "default": "compact",
+          "description": "대화 목록 표시 방식",
+          "scope": "application"
+        },
+        "shelfKR.notifyInput": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "사용자 답변 대기 신호를 받으면 알립니다."
         }
       }
     }

@@ -718,3 +718,79 @@ test("body search follows pages, ignores tools and stops on cancel", async () =>
   );
   assert.equal(calls, 2);
 });
+const presentation = require("./presentation");
+test("attention shortcuts track approval and input only without moving conversations", () => {
+  const rows = [
+    { id: a, status: "진행 중" },
+    { id: b, status: "답변 대기", updated: 1 },
+  ];
+  const index = new Map([[c, { id: c, status: "승인 대기", updated: 2 }]]);
+  assert.deepEqual(
+    presentation.attention(rows, index)[0].items.map((x) => x.id),
+    [c, b],
+  );
+  assert.deepEqual(
+    rows.map((x) => x.id),
+    [a, b],
+  );
+  const alert = observe(undefined, rows[1], false);
+  assert.equal(alert.notify, "답변 대기");
+  assert.equal(observe(alert.record, rows[1], false).notify, undefined);
+  rows[1].status = "완료";
+  assert.deepEqual(presentation.attention(rows, new Map()), []);
+});
+test("unresolved children do not imply zero completed and terminal states are cached", async () => {
+  const resolve = presentation.resolver();
+  const list = [
+    { id: a, updated: 1 },
+    { id: b, updated: 1, status: "대기" },
+    { id: c, status: "답변 대기" },
+  ];
+  const calls = [];
+  const lookup = async (id) => {
+    calls.push(id);
+    if (id === b) throw Error("offline");
+    return { status: "completed" };
+  };
+  await resolve(list, lookup, 100);
+  assert.deepEqual(calls, [a, b]);
+  assert.equal(list[0].status, "완료");
+  assert.equal(list[2].status, "답변 대기");
+  assert.equal(presentation.progress(list, true, true).label, "하위 3");
+  assert.match(presentation.progress(list, true, true).tooltip, /미확인 1/);
+  const cached = [{ id: a, updated: 1 }];
+  await resolve(cached, lookup, 101);
+  assert.equal(cached[0].status, "완료");
+  assert.equal(calls.length, 2);
+  assert.equal(presentation.progress(cached, false, true).label, "");
+  assert.equal(presentation.progress(cached, true, true).label, "하위 1/1");
+  const changed = [{ id: a, updated: 2 }];
+  await resolve(changed, async () => ({ status: "interrupted" }), 102);
+  assert.equal(changed[0].status, "중단");
+});
+test("unanswered requests honor newer outputs across chunks and terminal events", () => {
+  const call = JSON.stringify({
+    type: "response_item",
+    payload: {
+      type: "function_call",
+      name: "request_user_input",
+      call_id: "one",
+    },
+  });
+  const output = JSON.stringify({
+    type: "response_item",
+    payload: { type: "function_call_output", call_id: "one" },
+  });
+  const answered = new Set();
+  activity(output, answered);
+  assert.equal(activity(call, answered).state, undefined);
+  assert.equal(activity(call).state, "답변 대기");
+  assert.equal(
+    activity(call + '\n{"type":"event_msg","payload":{"type":"task_complete"}}')
+      .state,
+    "완료",
+  );
+  const row = { status: "승인 대기" };
+  apply(row, activity(call));
+  assert.equal(row.status, "승인 대기");
+});

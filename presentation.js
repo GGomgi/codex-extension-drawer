@@ -1,0 +1,87 @@
+const icons = {
+  "승인 대기": ["bell", "charts.orange"],
+  "답변 대기": ["question", "charts.purple"],
+  "진행 중": ["sync~spin", "charts.green"],
+  오류: ["error", "errorForeground"],
+  중단: ["debug-pause", "descriptionForeground"],
+};
+function waiting(status) {
+  return status === "승인 대기" || status === "답변 대기";
+}
+function attention(rows, index) {
+  const items = [...rows, ...index.values()].filter((r) => waiting(r.status));
+  if (!items.length) return [];
+  return [
+    {
+      kind: "attention",
+      id: "attention",
+      name: "확인 필요",
+      items: items.sort((a, b) => b.updated - a.updated),
+    },
+  ];
+}
+function progress(sub, detail, showStatus) {
+  const done = sub.filter((a) => a.status === "완료").length;
+  const unknown = sub.filter(
+    (a) => !a.status || ["대기", "상태 미확인", "시작됨"].includes(a.status),
+  ).length;
+  const active = sub.some((a) => waiting(a.status) || a.status === "진행 중");
+  const count =
+    !showStatus || unknown ? String(sub.length) : done + "/" + sub.length;
+  const label = detail || (active && showStatus) ? "하위 " + count : "";
+  const tooltip =
+    "직속 하위 " +
+    sub.length +
+    "개" +
+    (showStatus
+      ? " · 완료 " +
+        done +
+        "개" +
+        (unknown ? " · 상태 미확인 " + unknown + "개" : "")
+      : "");
+  return { label, tooltip };
+}
+// A separate server may see a saved turn but no live status or session file.
+function resolver() {
+  const cache = new Map();
+  return async function resolve(rows, lookup, now = Date.now()) {
+    const ids = new Set(rows.map((r) => r.id));
+    for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+    let budget = 10;
+    const jobs = [];
+    for (const row of rows) {
+      if (row.status && !["대기", "상태 미확인"].includes(row.status)) {
+        cache.delete(row.id);
+        continue;
+      }
+      const prev = cache.get(row.id);
+      if (prev && prev.updated === row.updated && prev.until > now) {
+        if (prev.status) row.status = prev.status;
+        continue;
+      }
+      if (budget-- <= 0) continue;
+      jobs.push(row);
+    }
+    const queue = jobs.values();
+    await Promise.all(
+      [1, 2].map(async () => {
+        for (const row of queue) {
+          let status;
+          try {
+            const turn = await lookup(row.id);
+            status = { completed: "완료", failed: "오류", interrupted: "중단" }[
+              turn?.status
+            ];
+          } catch {}
+          if (status) row.status = status;
+          cache.set(row.id, {
+            updated: row.updated,
+            status,
+            until: now + (status ? 3600000 : 300000),
+          });
+        }
+      }),
+    );
+  };
+}
+module.exports = { icons, waiting, attention, progress, resolver };
