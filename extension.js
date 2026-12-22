@@ -50,7 +50,8 @@ function activate(ctx) {
     const current = activeId();
     const config = settings();
     const notices = [];
-    let dirty = false;
+    let dirty = false,
+      completed = false;
     for (const row of list) {
       const prev = records[row.id];
       const { record, notify } = activity.observe(
@@ -58,6 +59,7 @@ function activate(ctx) {
         row,
         current === row.id,
       );
+      if (notify === "완료" && !row.owner) completed = true;
       if (JSON.stringify(prev) !== JSON.stringify(record)) {
         records[row.id] = record;
         dirty = true;
@@ -75,6 +77,7 @@ function activate(ctx) {
       )
         notices.push({ row, notify });
     }
+    if (completed && config.get("completionSound")) void panel.chime();
     if (dirty) void ctx.workspaceState.update("activity1", records);
     for (const status of ["승인 대기", "답변 대기", "완료"]) {
       const items = notices.filter((n) => n.notify === status);
@@ -186,6 +189,9 @@ function activate(ctx) {
   }
   const roots = () => [
     ...(settings().get("showStatus") ? ui.attention(rows, index) : []),
+    ...(settings().get("showStatus") && settings().get("showRunning")
+      ? ui.running(rows, records)
+      : []),
     ...sections(rows, state),
   ];
   const provider = {
@@ -207,7 +213,7 @@ function activate(ctx) {
     getTreeItem(r) {
       const item = new v.TreeItem(
         r.name,
-        r.kind ? 2 : r.parent !== "attention" && agents.has(r.id) ? 1 : 0,
+        r.kind ? 2 : !ui.shortcut(r.parent) && agents.has(r.id) ? 1 : 0,
       );
       if (r.kind) {
         item.id = r.id;
@@ -216,6 +222,7 @@ function activate(ctx) {
         item.iconPath = new v.ThemeIcon(
           {
             attention: "bell",
+            running: "sync~spin",
             group: "folder",
             pins: "pinned",
             recent: "history",
@@ -255,7 +262,21 @@ function activate(ctx) {
               : minutes < 1440
                 ? Math.floor(minutes / 60) + "시간"
                 : Math.floor(minutes / 1440) + "일";
-        if (!config.get("showAge")) item.description = "";
+        const timed =
+          config.get("showStatus") &&
+          (r.status === "진행 중" || ui.waiting(r.status));
+        const duration =
+          timed && config.get("showElapsed")
+            ? ui.elapsed(records[r.id]?.since)
+            : "";
+        if (!config.get("showAge") || duration) item.description = "";
+        if (duration)
+          item.tooltip +=
+            "\n" +
+            (r.since === records[r.id]?.since
+              ? "기록상 경과 "
+              : "감지 후 경과 ") +
+            duration;
         if (config.get("contextUsage")) {
           const c = r.context;
           item.description = [
@@ -309,11 +330,17 @@ function activate(ctx) {
             const [icon, color] = ui.icons[status];
             item.iconPath = new v.ThemeIcon(icon, new v.ThemeColor(color));
           }
-          if (ui.waiting(status)) item.label = "[" + status + "] " + r.name;
+          if (ui.waiting(status)) {
+            item.label = "[" + status + "] " + r.name;
+            if (duration) parts.unshift(duration);
+          } else if (status === "진행 중" && duration)
+            parts.unshift(
+              r.parent === "running" ? duration : status + " " + duration,
+            );
           else if (detail || ["진행 중", "중단", "오류"].includes(status))
             parts.unshift(status);
         }
-        if (r.parent === "attention") {
+        if (ui.shortcut(r.parent)) {
           item.contextValue = "attentionItem";
           if (r.owner) parts.unshift("하위");
         }
@@ -338,7 +365,7 @@ function activate(ctx) {
     handleDrag([row], transfer) {
       if (
         !row ||
-        row.parent === "attention" ||
+        ui.shortcut(row.parent) ||
         row.owner ||
         (row.kind && row.kind !== "group")
       )
@@ -352,8 +379,8 @@ function activate(ctx) {
     async handleDrop(target, transfer, token) {
       const source = transfer.get(mime)?.value;
       if (
-        target?.id === "attention" ||
-        target?.parent === "attention" ||
+        ui.shortcut(target?.id) ||
+        ui.shortcut(target?.parent) ||
         token.isCancellationRequested ||
         source?.dragSession !== dragSession
       )
@@ -529,6 +556,21 @@ function activate(ctx) {
     if (id === "fresh")
       return v.commands.executeCommand("chatgpt.newCodexPanel");
     if (id === "open") return open(r);
+    if (id === "toggleRunning" || id === "toggleSound") {
+      const config = settings();
+      const key = id === "toggleRunning" ? "showRunning" : "completionSound";
+      const enabled = !config.get(key);
+      await config.update(key, enabled, v.ConfigurationTarget.Global);
+      if (key === "completionSound" && enabled) await panel.chime(true);
+      else
+        void v.window.setStatusBarMessage(
+          "확장서랍 · " +
+            (key === "showRunning" ? "작업 중 모아보기" : "완료 알림음") +
+            (enabled ? " 켜짐" : " 꺼짐"),
+          3000,
+        );
+      return;
+    }
     if (id === "changeMode") {
       const config = settings();
       return config.update(
@@ -632,7 +674,8 @@ function activate(ctx) {
   const timer = setInterval(() => {
     if (
       view.visible ||
-      ((settings().get("notifyDone") ||
+      ((settings().get("completionSound") ||
+        settings().get("notifyDone") ||
         settings().get("notifyInput") ||
         settings().get("notifyApproval")) &&
         rows.length)

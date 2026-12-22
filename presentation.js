@@ -85,3 +85,34 @@ function resolver() {
   };
 }
 module.exports = { icons, waiting, attention, progress, resolver };
+
+function running(rows, records) {
+  // Keep the oldest active job first so new tasks append instead of moving the others.
+  const items = rows
+    .filter((r) => r.status === "진행 중")
+    .sort(
+      (a, b) =>
+        (records[a.id]?.since || 0) - (records[b.id]?.since || 0) ||
+        a.id.localeCompare(b.id),
+    );
+  return items.length
+    ? [{ kind: "running", id: "running", name: "작업 중", items }]
+    : [];
+}
+function elapsed(start, now = Date.now()) {
+  if (!Number.isFinite(start) || start > now) return "";
+  const seconds = Math.floor((now - start) / 1000),
+    minutes = Math.floor(seconds / 60),
+    hours = Math.floor(minutes / 60);
+  if (hours >= 24)
+    return Math.floor(hours / 24) + "일 " + (hours % 24) + "시간";
+  if (hours) return hours + "시간 " + (minutes % 60) + "분";
+  if (minutes) return minutes + "분 " + (seconds % 60) + "초";
+  return seconds ? seconds + "초" : "방금";
+}
+function shortcut(id) {
+  return id === "attention" || id === "running";
+}
+module.exports.running = running;
+module.exports.elapsed = elapsed;
+module.exports.shortcut = shortcut;

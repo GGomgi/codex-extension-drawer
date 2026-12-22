@@ -794,3 +794,96 @@ test("unanswered requests honor newer outputs across chunks and terminal events"
   apply(row, activity(call));
   assert.equal(row.status, "승인 대기");
 });
+test("running group remains stable when updates arrive and excludes waiting rows", () => {
+  const records = { [a]: { since: 100 }, [b]: { since: 200 } };
+  const rows = [
+    { id: b, status: "진행 중" },
+    { id: c, status: "답변 대기" },
+    { id: a, status: "진행 중" },
+  ];
+  const list = () => presentation.running(rows, records);
+  assert.deepEqual(
+    list()[0].items.map((x) => x.id),
+    [a, b],
+  );
+  assert.equal(rows[0].id, b);
+  rows[2].status = "완료";
+  assert.deepEqual(
+    list()[0].items.map((x) => x.id),
+    [b],
+  );
+  rows[0].status = "승인 대기";
+  assert.deepEqual(list(), []);
+  assert.equal(presentation.shortcut("running"), true);
+});
+test("timing follows task and wait transitions, not last activity", () => {
+  const start = activity(
+    JSON.stringify({
+      timestamp: new Date(now).toISOString(),
+      type: "event_msg",
+      payload: { type: "task_started", turn_id: "A" },
+    }),
+  );
+  const row = {};
+  apply(row, { ...start, mtime: Date.now() });
+  const work = observe(undefined, row, false, now + 10000).record;
+  assert.equal(work.since, now);
+  const waiting = observe(
+    work,
+    { status: "승인 대기", turn: "A" },
+    false,
+    now + 15000,
+  ).record;
+  const later = observe(
+    waiting,
+    { status: "승인 대기", turn: "A" },
+    false,
+    now + 90000,
+  ).record;
+  assert.equal(presentation.elapsed(later.since, now + 90000), "1분 15초");
+  assert.equal(
+    observe(later, { status: "완료" }, false).record.since,
+    undefined,
+  );
+  assert.equal(presentation.elapsed(now, now + 26 * hour), "1일 2시간");
+  assert.equal(
+    observe(work, { status: "진행 중", turn: "B" }, false, now + 60000).record
+      .since,
+    now + 60000,
+  );
+});
+test("compact dashboard retains bar, countdown, coupon and billing warnings without duplicate plan", () => {
+  const sample = {
+    ...data,
+    rateLimits: { ...data.rateLimits, planType: "pro" },
+    rateLimitResetCredits: { availableCount: 1, credits: [credit("x", 72)] },
+  };
+  const page = html(sample, { date: "2027-01-04" }, now, zone, "ok");
+  assert.match(page, /class="mini"[\s\S]*?role="meter"/);
+  assert.match(page, /class="row soon"><b>쿠폰/);
+  assert.match(page, /class="row urgent"><b>다음 결제/);
+  assert.doesNotMatch(page, /PRO|<script/);
+  assert.match(
+    html(sample, {}, now + 48 * hour, zone, "ok"),
+    /class="row urgent"><b>쿠폰/,
+  );
+  assert.match(
+    html(sample, { date: "2027-01-10" }, now, zone, "ok"),
+    /class="row soon"><b>다음 결제/,
+  );
+});
+test("sound is opt-in and only the nonce-bearing webview player can execute", () => {
+  const output = html(
+    data,
+    { note: "</script><script>alert(1)</script>" },
+    now,
+    zone,
+    "ok",
+    true,
+  );
+  const nonce = output.match(/script-src 'nonce-([^']+)'/)[1];
+  assert.ok(output.includes('<script nonce="' + nonce + '">'));
+  assert.equal(output.match(/<script/g).length, 1);
+  assert.match(output, /AudioContext/);
+  assert.doesNotMatch(output, /unsafe-eval/);
+});

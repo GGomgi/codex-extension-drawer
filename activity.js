@@ -22,6 +22,7 @@ function activity(chunk, answered = new Set()) {
         !answered.has(call.call_id)
       ) {
         result.state = "답변 대기";
+        if (event.timestamp) result.since = Date.parse(event.timestamp);
       }
       continue;
     }
@@ -36,6 +37,8 @@ function activity(chunk, answered = new Set()) {
     }[p.type];
     if (status && !result.state) {
       result.state = status;
+      if (status === "시작됨" && event.timestamp)
+        result.since = Date.parse(event.timestamp);
       result.turn = p.turn_id || event.timestamp;
     }
     if (
@@ -51,6 +54,11 @@ function activity(chunk, answered = new Set()) {
 function apply(row, info) {
   row.reply = info.reply;
   row.turn = info.turn;
+  if (
+    (info.state === "시작됨" && (!row.status || row.status === "진행 중")) ||
+    (info.state === "답변 대기" && row.status !== "승인 대기")
+  )
+    row.since = info.since;
   if (info.state === "답변 대기" && (!row.status || row.status === "진행 중")) {
     row.status = "답변 대기";
     return;
@@ -61,11 +69,26 @@ function apply(row, info) {
       row.status = Date.now() - info.mtime < 300000 ? "진행 중" : "상태 미확인";
   } else if (info.state) row.status = info.state;
 }
-function observe(previous, row, focused) {
+function observe(previous, row, focused, now = Date.now()) {
   const reply = row.reply || previous?.reply;
   const changed = !!previous && !!row.reply && previous.reply !== row.reply;
   const unread = !focused && (changed || !!previous?.unread);
   const status = row.status;
+  const timed =
+    status === "진행 중" || require("./presentation").waiting(status);
+  const same =
+    previous?.status === status &&
+    !(row.turn && previous?.turn && previous.turn !== row.turn);
+  const stamp =
+    Number.isFinite(row.since) && row.since > 0 && row.since <= now
+      ? row.since
+      : undefined;
+  const since = timed
+    ? (stamp ??
+      (same && previous.since > 0 && previous.since <= now
+        ? previous.since
+        : now))
+    : undefined;
   const approval =
     require("./presentation").waiting(status) && previous?.status !== status;
   const completed =
@@ -76,7 +99,7 @@ function observe(previous, row, focused) {
       ["진행 중", "승인 대기", "답변 대기"].includes(previous.status) ||
       (previous.turn && row.turn !== previous.turn));
   return {
-    record: { status, reply, turn: row.turn, unread },
+    record: { status, reply, turn: row.turn, unread, since },
     notify: approval || completed ? status : undefined,
   };
 }

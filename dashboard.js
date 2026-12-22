@@ -36,7 +36,7 @@ function countdown(ms) {
         : "<1M";
   return " (" + text + ")";
 }
-function summary(data, prefs, now, zone) {
+function summary(data, prefs, now, zone, includePlan = true) {
   const parts = quotas(data).map(
     (q) =>
       q.title +
@@ -61,75 +61,139 @@ function summary(data, prefs, now, zone) {
   }
   const plan = data?.rateLimits?.planType?.toUpperCase();
   if (!parts.length) return "사용량 및 갱신";
-  if (plan) parts.unshift(plan);
+  if (plan && includePlan) parts.unshift(plan);
   return parts.join(" · ");
 }
-function html(data, prefs, now, zone, status) {
+function urgency(days, warning = 3) {
+  return days <= 1 ? "urgent" : days <= warning ? "soon" : "";
+}
+function html(data, prefs, now, zone, status, sound = false) {
+  const nonce = sound
+    ? require("node:crypto").randomBytes(18).toString("base64")
+    : "";
   const limits = quotas(data);
   const { count, dates, missing } = coupons(data, prefs.expiry, now);
   const date = prefs.date;
   const days = date
     ? (Date.parse(date) - Date.parse(stamp(now, zone).slice(0, 10))) / 86400000
     : 0;
-  const blocks = limits
-    .map((q) => {
-      const pending = q.end && q.end <= now;
+  const billing = date
+    ? days > 0
+      ? "D-" + days
+      : days === 0
+        ? "오늘"
+        : "날짜 확인"
+    : "";
+  const billTone = date ? urgency(days, 7) : "";
+  const couponTone = urgency((dates[0]?.end - now) / 86400000);
+  const countText = count == null ? "조회 불가" : count + "개";
+  const first = dates[0];
+  const expires = first
+    ? Number.isFinite(first.end)
+      ? duration(first.end - now)
+      : "만료 없음"
+    : missing
+      ? link("expiry", "만료일 설정")
+      : "";
+  function quota(q, compact) {
+    const pending = q.end && q.end <= now;
+    const percent = pending ? "갱신 대기" : q.left + "% 남음";
+    const value = pending ? 0 : q.left;
+    const remain = q.end && !pending ? duration(q.end - now) : "";
+    const bar =
+      '<div class="bar" role="meter" aria-label="' +
+      escape(q.title) +
+      ' 잔여율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+      value +
+      '"><div style="width:' +
+      value +
+      "%;background:var(--vscode-" +
+      (q.left <= 10 ? "errorForeground" : "progressBar-background") +
+      ')"></div></div>';
+    const tip = q.end ? stamp(q.end, zone) + " " + escape(zone) : "";
+    if (compact)
       return (
-        "<section><b>" +
-        q.title +
-        " 한도</b><strong>" +
-        (pending ? "갱신 대기" : q.left + "% 남음") +
-        "</strong>" +
-        '<div class="bar"><div style="width:' +
-        (pending ? 0 : q.left) +
-        "%;background:var(--vscode-" +
-        (q.left <= 10 ? "errorForeground" : "progressBar-background") +
-        ')"></div></div>' +
-        (q.end
-          ? '<small title="' +
-            stamp(q.end, zone) +
-            " " +
-            escape(zone) +
-            '">남은 시간 · ' +
-            duration(q.end - now) +
-            "</small>"
-          : "") +
-        "</section>"
+        '<div class="row" title="' +
+        tip +
+        '"><b>' +
+        escape(q.title) +
+        " " +
+        percent +
+        "</b><span>" +
+        remain +
+        "</span></div>" +
+        bar
       );
-    })
-    .join("");
+    return (
+      "<section><b>" +
+      escape(q.title) +
+      " 한도</b><strong>" +
+      percent +
+      "</strong>" +
+      bar +
+      (remain
+        ? '<small title="' + tip + '">남은 시간 · ' + remain + "</small>"
+        : "") +
+      "</section>"
+    );
+  }
+  const blocks = limits.map((q) => quota(q, false)).join("");
+  const short = limits.map((q) => quota(q, true)).join("");
+  const inline = summary(data, prefs, now, zone, false);
+  const summaryHeight = limits.length > 1 ? 101 : 71;
+  const miniHeight = limits.length > 1 ? 251 : 192;
+  const soundButton = sound ? '<button id="testSound">소리 확인</button>' : "";
   return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
- <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'${sound ? ";script-src 'nonce-" + nonce + "'" : ""}">
  <style>
- body{padding:0 14px 8px;font:var(--vscode-font-size) var(--vscode-font-family);line-height:1.55;color:var(--vscode-foreground)}
+ body{margin:0;padding:0 14px 6px;font:var(--vscode-font-size) var(--vscode-font-family);line-height:1.55;color:var(--vscode-foreground)}
  section{padding:7px 0;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}
  b{font-weight:550}strong{float:right;font-weight:500}small{display:block;color:var(--vscode-descriptionForeground);font-size:.92em}
  .bar,.bar div{height:5px;border-radius:4px}.bar{background:var(--vscode-textBlockQuote-background);margin:5px 0}
  footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:.93em}
- .soon{color:var(--vscode-editorWarning-foreground)}
- .compact{display:none}
- @media(max-height:165px){
- body{padding:2px 10px;line-height:1.45}
+ .soon,.soon a{color:var(--vscode-charts-yellow,#cca700)}
+ .urgent,.urgent a{color:var(--vscode-errorForeground,#e55);font-weight:600}
+ button{background:none;border:0;padding:0;font:inherit;color:var(--vscode-textLink-foreground);cursor:pointer;text-decoration:underline}
+ .compact,.inline{display:none}
+ .row{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-variant-numeric:tabular-nums}
+ .row span{font-size:.94em}
+ .row b{white-space:nowrap}
+ @media(max-height:${miniHeight}px){
+ body{padding:1px 11px;line-height:1.4}
  .details{display:none}
  .compact{display:block}
- .compact b{display:block;font-weight:600;font-variant-numeric:tabular-nums}
- .compact small{margin-top:3px}
+ .bar,.bar div{height:4px}
+ .bar{margin:3px 0 5px}
+ .compact footer{margin-top:5px}
  }
- @media(max-height:55px){.compact small,.compact footer{display:none}}
+ @media(max-height:${limits.length > 1 ? 123 : 96}px){.compact footer{display:none}}
+ @media(max-height:${summaryHeight}px){
+ .compact .mini{display:none}
+ .inline{display:block;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ }
+ @media(min-height:${miniHeight + 1}px) and (max-height:300px){
+ section{padding:4px 0}
+ footer{margin-top:4px}
+ body{line-height:1.42}
+ }
  </style></head><body>
- <div class="compact"><b>${escape(summary(data, prefs, now, zone))}</b>
- <small>${escape([...limits.filter((q) => q.end).map((q) => q.title + " 초기화 " + stamp(q.end, zone).slice(5)), ...(Number.isFinite(dates[0]?.end) ? ["쿠폰 만료 " + stamp(dates[0].end, zone).slice(5)] : [])].join(" · ") || status)}</small>
- <footer>${link("billing", date ? "결제일 수정" : "결제일 등록")} ${link("usageRefresh", "새로고침")}</footer></div>
+ <div class="compact">
+ <div class="inline" title="${escape(inline)}">${escape(inline)}</div>
+ <div class="mini">
+ ${short || "<small>" + escape(status) + "</small>"}
+ <div class="row ${couponTone}"><b>쿠폰 ${countText}</b><span title="${Number.isFinite(first?.end) ? stamp(first.end, zone) + " " + escape(zone) : ""}">${expires ? (Number.isFinite(first?.end) ? "만료 " : "") + expires : ""}</span></div>
+ <div class="row ${billTone}"><b>다음 결제</b><span>${link("billing", date ? escape(date.slice(5).replace("-", "/")) + " · " + billing : "날짜 등록")}</span></div>
+ <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")}</footer></div></div>
  <div class="details">
  <small>${escape(status)}</small>
  ${blocks || "<section>한도 정보 없음</section>"}
- <section><b>초기화 쿠폰</b><strong>${count == null ? "조회 불가" : count + "개"}</strong>
- ${dates.map((c) => '<small class="' + (c.end - now <= 86400000 ? "soon" : "") + '" title="' + (Number.isFinite(c.end) ? stamp(c.end, zone) + " " + escape(zone) : "") + '">' + (c.manual ? "직접 입력 · " : "") + (Number.isFinite(c.end) ? "만료까지 " + duration(c.end - now) : "만료 없음") + "</small>").join("")}
+ <section><b>초기화 쿠폰</b><strong class="${couponTone}">${countText}</strong>
+ ${dates.map((c) => '<small class="' + urgency((c.end - now) / 86400000) + '" title="' + (Number.isFinite(c.end) ? stamp(c.end, zone) + " " + escape(zone) : "") + '">' + (c.manual ? "직접 입력 · " : "") + (Number.isFinite(c.end) ? "만료까지 " + duration(c.end - now) : "만료 없음") + "</small>").join("")}
  ${missing ? "<small>상세 정보 일부 또는 전체 미제공 · " + link("expiry", "만료일 설정") + "</small>" : ""}</section>
- <section><b>다음 결제</b><strong>${date ? (days > 0 ? "D-" + days : days === 0 ? "오늘" : "날짜 확인") : ""}</strong>
+ <section class="${billTone}"><b>다음 결제</b><strong>${billing}</strong>
  <small>${link("billing", date ? escape(date) + " · 수정" : "날짜 등록")} ${escape(prefs.note || "")}</small></section>
- <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")}</footer>
- </div></body></html>`;
+ <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")} ${soundButton}</footer>
+ </div>${sound ? '<script nonce="' + nonce + '">' + require("./sound").toString() + ";soundClient()</script>" : ""}</body></html>`;
 }
 function register(ctx, v, server, fallback = () => {}) {
   let view,
@@ -152,6 +216,30 @@ function register(ctx, v, server, fallback = () => {}) {
       return "Asia/Seoul";
     }
   }
+  const soundEnabled = () =>
+    v.workspace.getConfiguration("shelfKR").get("completionSound", false);
+  let ready = false,
+    queuedUntil = 0,
+    blocked = false;
+  async function chime(preview = false) {
+    if (disposed || !soundEnabled()) return;
+    try {
+      if (preview) {
+        queuedUntil = Date.now() + 5000;
+        if (!view?.visible)
+          await v.commands.executeCommand("shelfKR.usage.focus");
+        if (!queuedUntil) return;
+      }
+      if (!view || !ready) {
+        if (view) queuedUntil = Date.now() + 5000;
+        return;
+      }
+      queuedUntil = 0;
+      await view.webview.postMessage("chime");
+    } catch {
+      /* A disposed panel cannot play sound. */
+    }
+  }
   function render() {
     const title = summary(data, prefs, Date.now(), zone());
     fallback(view || title === "사용량 및 갱신" ? "" : title);
@@ -160,7 +248,15 @@ function register(ctx, v, server, fallback = () => {}) {
     view.title = view.visible ? "사용량 및 갱신" : title;
     if (!view.visible) return;
     view.description = data?.rateLimits?.planType?.toUpperCase() || "";
-    view.webview.html = html(data, prefs, Date.now(), zone(), status);
+    ready = false;
+    view.webview.html = html(
+      data,
+      prefs,
+      Date.now(),
+      zone(),
+      status,
+      soundEnabled(),
+    );
   }
   async function notify() {
     if (
@@ -307,29 +403,50 @@ function register(ctx, v, server, fallback = () => {}) {
     await notify();
   }
   ctx.subscriptions.push(
-    ui.registerWebviewViewProvider("shelfKR.usage", {
-      resolveWebviewView(panel) {
-        view = panel;
-        void store.update("usage.started", true);
-        panel.webview.options = {
-          enableScripts: false,
-          localResourceRoots: [],
-          enableCommandUris: Object.keys(commands).map((id) => "shelfKR." + id),
-        };
-        panel.onDidDispose(() => {
-          if (view === panel) {
-            view = undefined;
-            if (!disposed) render();
-          }
-        });
-        panel.onDidChangeVisibility(() => {
+    ui.registerWebviewViewProvider(
+      "shelfKR.usage",
+      {
+        resolveWebviewView(panel) {
+          view = panel;
+          ready = false;
+          void store.update("usage.started", true);
+          panel.webview.options = {
+            enableScripts: true,
+            localResourceRoots: [],
+            enableCommandUris: Object.keys(commands).map(
+              (id) => "shelfKR." + id,
+            ),
+          };
+          const listener = panel.webview.onDidReceiveMessage?.((type) => {
+            if (view !== panel || !soundEnabled()) return;
+            if (type === "soundReady") {
+              ready = true;
+              if (queuedUntil > Date.now()) void chime();
+            }
+            if (type === "audioBlocked" && !blocked) {
+              blocked = true;
+              void ui.showWarningMessage(
+                "완료 알림음이 차단됐습니다. 사용량 및 갱신을 크게 펼쳐 소리 확인을 눌러 주세요.",
+              );
+            }
+          });
+          panel.onDidDispose(() => {
+            listener?.dispose();
+            if (view === panel) {
+              view = undefined;
+              if (!disposed) render();
+            }
+          });
+          panel.onDidChangeVisibility(() => {
+            render();
+            if (panel.visible && Date.now() - last > 60000) refresh();
+          });
           render();
-          if (panel.visible && Date.now() - last > 60000) refresh();
-        });
-        render();
-        refresh();
+          refresh();
+        },
       },
-    }),
+      { webviewOptions: { retainContextWhenHidden: true } },
+    ),
   );
   const timer = setInterval(() => {
     if (!view?.visible && !scope && !store.get("usage.started")) return;
@@ -363,9 +480,17 @@ function register(ctx, v, server, fallback = () => {}) {
   if (ctx.extensionMode === v.ExtensionMode.Production)
     ctx.subscriptions.push(
       v.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration("shelfKR.timeZone")) render();
+        if (e.affectsConfiguration("shelfKR.completionSound")) {
+          queuedUntil = 0;
+          blocked = false;
+          if (view && !view.visible) {
+            ready = false;
+            view.webview.html = "";
+          }
+          render();
+        } else if (e.affectsConfiguration("shelfKR.timeZone")) render();
       }),
     );
-  return { action, refresh };
+  return { action, refresh, chime };
 }
 module.exports = { register, html, commands, summary };

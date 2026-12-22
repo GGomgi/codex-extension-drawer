@@ -86,6 +86,7 @@ function reader(
           if (!info.state && found.state) {
             info.state = found.state;
             info.turn = found.turn;
+            info.since = found.since;
           }
           info.reply ??= found.reply;
         }

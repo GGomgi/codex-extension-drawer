@@ -36,6 +36,24 @@ exports.run = async () => {
       .description;
   await api.refresh();
   assert.match(description(), /진행 중/);
+  const jobs = api.provider.getChildren()[0];
+  assert.equal(jobs.id, "running");
+  const shortcutJob = api.provider.getChildren(jobs)[0];
+  assert.equal(shortcutJob.id, row.id);
+  assert.match(api.provider.getTreeItem(shortcutJob).description, /방금|초/);
+  assert.ok(
+    api
+      .roots()
+      .find((x) => x.id === "recent")
+      .items.some((r) => r.id === row.id),
+  );
+  await v.commands.executeCommand("shelfKR.toggleRunning");
+  try {
+    assert.ok(!api.roots().some((x) => x.id === "running"));
+  } finally {
+    await v.commands.executeCommand("shelfKR.toggleRunning");
+  }
+  console.log("SHELF_RUNNING_OK");
   append({ type: "agent_message", message: "새 테스트 답변" });
   append({
     type: "task_complete",
@@ -44,6 +62,7 @@ exports.run = async () => {
   });
   await api.refresh();
   assert.match(description(), /새 답변/);
+  assert.ok(!api.roots().some((x) => x.id === "running"));
   assert.doesNotMatch(description(), /완료/);
   const current = api.list().find((x) => x.id === row.id);
   current.status = "답변 대기";
