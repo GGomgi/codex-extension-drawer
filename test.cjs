@@ -543,3 +543,92 @@ test("later defers reload and avoids repeat downloads until manual reload", asyn
     "workbench.action.reloadWindow",
   ]);
 });
+test("manual check supersedes hidden update prompt without duplicate installation", async (t) => {
+  let dismiss, opened;
+  const shown = new Promise((resolve) => (opened = resolve));
+  const messages = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.ok(url.endsWith("/latest"));
+    return Response.json(release);
+  });
+  const ctx = {
+    subscriptions: [],
+    secrets: { get: async () => "test" },
+    globalState: { get: () => true, update: async () => {} },
+  };
+  const v = {
+    workspace: { getConfiguration: () => ({ get: () => true }) },
+    ProgressLocation: { Notification: 15 },
+    window: {
+      withProgress: async (o, fn) => {
+        messages.push(o.title);
+        return fn({ report() {} });
+      },
+      showInformationMessage: async (msg, opts) => {
+        if (opts?.modal) {
+          messages.push(msg);
+          return "나중에";
+        }
+        opened();
+        return new Promise((resolve) => (dismiss = resolve));
+      },
+    },
+  };
+  const check = register(ctx, v);
+  t.after(() => ctx.subscriptions.forEach((x) => x.dispose()));
+  const initial = check();
+  await shown;
+  await check(true);
+  dismiss("업데이트");
+  await initial;
+  assert.match(messages[0], /업데이트 확인 중/);
+  assert.match(messages[1], /최신 v0.10.0/);
+});
+test("GitHub failure surfaces HTTP status and retries", async (t) => {
+  let calls = 0,
+    done = false;
+  t.mock.method(globalThis, "fetch", async () =>
+    ++calls === 1
+      ? new Response("", { status: 403 })
+      : Response.json({ tag_name: "v0.1.0" }),
+  );
+  const ctx = {
+    subscriptions: [],
+    secrets: { get: async () => "test" },
+    globalState: { update: async () => {} },
+  };
+  const check = register(ctx, {
+    window: {
+      showWarningMessage: async (msg) => {
+        assert.match(msg, /403/);
+        return "재시도";
+      },
+      showInformationMessage: (msg) => {
+        done = msg.includes("최신 버전");
+      },
+    },
+  });
+  t.after(() => ctx.subscriptions.forEach((x) => x.dispose()));
+  await check(true);
+  assert.equal(done, true);
+  assert.equal(calls, 2);
+});
+test("download progress reflects streamed byte count", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(bytes.subarray(0, 3));
+            c.enqueue(bytes.subarray(3));
+            c.close();
+          },
+        }),
+      ),
+  );
+  const progress = [];
+  await download(asset, "test", (n) => progress.push(n));
+  assert.deepEqual(progress, [42, 100]);
+});
