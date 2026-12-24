@@ -195,7 +195,7 @@ function html(data, prefs, now, zone, status, sound = false) {
  <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")} ${soundButton}</footer>
  </div>${sound ? '<script nonce="' + nonce + '">' + require("./sound").toString() + ";soundClient()</script>" : ""}</body></html>`;
 }
-function register(ctx, v, server, fallback = () => {}) {
+function register(ctx, v, server, onSummary = () => {}) {
   let view,
     data,
     scope,
@@ -242,7 +242,10 @@ function register(ctx, v, server, fallback = () => {}) {
   }
   function render() {
     const title = summary(data, prefs, Date.now(), zone());
-    fallback(view || title === "사용량 및 갱신" ? "" : title);
+    onSummary(
+      view || title === "사용량 및 갱신" ? "" : title,
+      quotas(data).find((q) => q.title === "주간"),
+    );
     if (!view) return;
     // VS Code hides the description when collapsed. Only the title survives.
     view.title = view.visible ? "사용량 및 갱신" : title;
@@ -462,12 +465,8 @@ function register(ctx, v, server, fallback = () => {}) {
     }
   }, 60000);
   const startup = setTimeout(() => {
-    if (
-      !last &&
-      !busy &&
-      ctx.extensionMode === v.ExtensionMode.Production &&
-      store.get("usage.started")
-    )
+    // The status bar needs the weekly quota even before the first panel open.
+    if (!last && !busy && ctx.extensionMode === v.ExtensionMode.Production)
       refresh();
   }, 8000);
   ctx.subscriptions.push({

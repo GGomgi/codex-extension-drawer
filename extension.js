@@ -15,7 +15,8 @@ function activate(ctx) {
     disposed = false;
   let agents = new Map(),
     index = new Map(),
-    compact = "";
+    compact = "",
+    weekly;
   const resolveAgents = ui.resolver();
   const docs = new v.EventEmitter();
   const scheme = "drawer-agent";
@@ -33,12 +34,14 @@ function activate(ctx) {
   const activity = require("./activity");
   const records = ctx.workspaceState.get("activity1", {});
   const settings = () => v.workspace.getConfiguration("shelfKR");
-  function activeId() {
-    if (!v.window.state.focused) return;
+  function selectedId() {
     const uri = v.window.tabGroups.activeTabGroup.activeTab?.input?.uri;
     if (uri?.scheme === scheme) return uri.query;
     if (uri?.scheme === "openai-codex" && uri.authority === "route")
-      return uri.path.split("/").pop();
+      return /^\/local\/([^/]+)$/.exec(uri.path)?.[1];
+  }
+  function activeId() {
+    return v.window.state.focused ? selectedId() : undefined;
   }
   function markRead(id) {
     if (!records[id]?.unread) return;
@@ -170,7 +173,7 @@ function activate(ctx) {
     )
       return open(pick.row);
   }
-  // A WebviewView restored collapsed has no title API until it is first expanded.
+  // One status item also covers a dashboard restored in its collapsed state.
   const bottom = v.window.createStatusBarItem(
     "shelfKR.summary",
     v.StatusBarAlignment.Left,
@@ -179,13 +182,35 @@ function activate(ctx) {
   bottom.name = "확장서랍 사용량";
   bottom.command = "shelfKR.usage.focus";
   ctx.subscriptions.push(bottom);
+  function showSummary() {
+    if (disposed) return;
+    const id = selectedId();
+    const row = id && (index.get(id) || rows.find((r) => r.id === id));
+    const context =
+      id && settings().get("contextUsage")
+        ? (row?.context?.percent ?? null)
+        : undefined;
+    const remaining = ui.remainingText(context, weekly);
+    const fallback = view.visible ? compact : "";
+    const text = context === undefined && fallback ? fallback : remaining;
+    if (!text) {
+      bottom.text = "";
+      bottom.hide();
+      return;
+    }
+    bottom.text = text;
+    const tips = [];
+    if (context === null) tips.push("현재 대화의 컨텍스트 기록 없음");
+    else if (context !== undefined) tips.push("컨텍스트는 현재 대화의 마지막 기록 기준");
+    if (compact) tips.push(compact);
+    else if (weekly) tips.push("주간 한도는 계정 기준");
+    tips.push("사용량 및 갱신 열기");
+    bottom.tooltip = tips.join("\n");
+    bottom.show();
+  }
   function describe() {
     view.description = String(rows.length);
-    if (compact && view.visible) {
-      bottom.text = compact;
-      bottom.tooltip = compact + " · 사용량 및 갱신 열기";
-      bottom.show();
-    } else bottom.hide();
+    showSummary();
   }
   const roots = () => [
     ...(settings().get("showStatus") ? ui.attention(rows, index) : []),
@@ -254,7 +279,7 @@ function activate(ctx) {
         const config = settings();
         const detail = config.get("listMode") === "detail";
         const minutes = Math.floor((Date.now() / 1000 - r.updated) / 60);
-        item.description =
+        const age =
           minutes < 1
             ? "방금"
             : minutes < 60
@@ -269,7 +294,7 @@ function activate(ctx) {
           timed && config.get("showElapsed")
             ? ui.elapsed(records[r.id]?.since)
             : "";
-        if (!config.get("showAge") || duration) item.description = "";
+        const time = duration || (config.get("showAge") ? age : "");
         if (duration)
           item.tooltip +=
             "\n" +
@@ -279,12 +304,6 @@ function activate(ctx) {
             duration;
         if (config.get("contextUsage")) {
           const c = r.context;
-          item.description = [
-            c ? c.percent + (detail ? "% 사용" : "%") : detail ? "—" : "",
-            item.description,
-          ]
-            .filter(Boolean)
-            .join(" · ");
           item.tooltip +=
             "\n" +
             (c
@@ -300,9 +319,7 @@ function activate(ctx) {
           item.iconPath = new v.ThemeIcon(
             r.status === "완료" ? "check" : "hubot",
           );
-          item.description = [r.role, item.description]
-            .filter(Boolean)
-            .join(" · ");
+          item.description = r.role;
           item.tooltip = [
             r.name,
             r.role,
@@ -332,12 +349,10 @@ function activate(ctx) {
           }
           if (ui.waiting(status)) {
             item.label = "[" + status + "] " + r.name;
-            if (duration) parts.unshift(duration);
-          } else if (status === "진행 중" && duration)
-            parts.unshift(
-              r.parent === "running" ? duration : status + " " + duration,
-            );
-          else if (detail || ["진행 중", "중단", "오류"].includes(status))
+          } else if (
+            (detail || ["진행 중", "중단", "오류"].includes(status)) &&
+            !(r.parent === "running" && duration)
+          )
             parts.unshift(status);
         }
         if (ui.shortcut(r.parent)) {
@@ -350,6 +365,12 @@ function activate(ctx) {
           parts.push(progress.label);
           item.tooltip += "\n" + progress.tooltip;
         }
+        item.label = ui.conversationLabel(
+          item.label,
+          config.get("contextUsage") ? (r.context?.percent ?? null) : undefined,
+          time,
+          detail,
+        );
         item.description = [...parts, item.description]
           .filter(Boolean)
           .join(" · ");
@@ -412,9 +433,10 @@ function activate(ctx) {
     return connection;
   }
   const dashboard = require("./dashboard");
-  const panel = dashboard.register(ctx, v, server, (s) => {
+  const panel = dashboard.register(ctx, v, server, (s, week) => {
     compact = s;
-    describe();
+    weekly = week;
+    showSummary();
   });
   function refresh() {
     if (loading) return loading;
@@ -486,6 +508,7 @@ function activate(ctx) {
           rows = [];
           agents.clear();
           index.clear();
+          showSummary();
           view.description = undefined;
           view.message = "목록 조회 실패 · " + e.message;
           event.fire();
@@ -671,9 +694,19 @@ function activate(ctx) {
         ),
       ),
     );
+  function needsContext() {
+    return settings().get("contextUsage") && selectedId();
+  }
+  function tabChanged() {
+    markRead(activeId());
+    showSummary();
+    const id = needsContext();
+    if (id && !index.has(id) && !rows.some((r) => r.id === id)) refresh();
+  }
   const timer = setInterval(() => {
     if (
       view.visible ||
+      needsContext() ||
       ((settings().get("completionSound") ||
         settings().get("notifyDone") ||
         settings().get("notifyInput") ||
@@ -685,8 +718,8 @@ function activate(ctx) {
   ctx.subscriptions.push(
     view,
     event,
-    v.window.tabGroups.onDidChangeTabs(() => markRead(activeId())),
-    v.window.tabGroups.onDidChangeTabGroups(() => markRead(activeId())),
+    v.window.tabGroups.onDidChangeTabs(tabChanged),
+    v.window.tabGroups.onDidChangeTabGroups(tabChanged),
     v.window.onDidChangeWindowState(() => markRead(activeId())),
     view.onDidChangeVisibility((e) => {
       describe();
@@ -705,11 +738,12 @@ function activate(ctx) {
     },
   );
   view.message = "Codex 대화를 불러오는 중…";
-  if (view.visible) refresh();
+  if (view.visible || needsContext()) refresh();
   if (ctx.extensionMode === v.ExtensionMode.Test)
     return {
       refresh,
       list: () => rows,
+      statusText: () => bottom.text,
       roots,
       provider,
       dragAndDropController,

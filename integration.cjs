@@ -10,6 +10,11 @@ exports.run = async () => {
   const row = api.list().find((r) => r.name === "테스트 질문");
   assert.ok(row, "missing synthetic conversation");
   assert.equal(row.context?.percent, 50);
+  const longTitle = "대화 제목이 길어져도 첫 부분 확인 ".repeat(8);
+  const longItem = api.provider.getTreeItem({ ...row, name: longTitle });
+  assert.match(longItem.label, /^50% · (방금|[0-9]+(분|시간|일)) 대화 제목/);
+  assert.ok(longItem.tooltip.includes(longTitle));
+  assert.equal(row.name, "테스트 질문");
   const children = api.provider.getChildren({ ...row, parent: "recent" });
   assert.equal(children.length, 2);
   assert.equal(children[0].status, "완료");
@@ -40,7 +45,7 @@ exports.run = async () => {
   assert.equal(jobs.id, "running");
   const shortcutJob = api.provider.getChildren(jobs)[0];
   assert.equal(shortcutJob.id, row.id);
-  assert.match(api.provider.getTreeItem(shortcutJob).description, /방금|초/);
+  assert.match(api.provider.getTreeItem(shortcutJob).label, /^50% · (방금|[0-9]+초)/);
   assert.ok(
     api
       .roots()
@@ -83,6 +88,7 @@ exports.run = async () => {
   await v.commands.executeCommand("shelfKR.open", children[0]);
   const record = v.window.activeTextEditor.document;
   assert.equal(record.uri.scheme, "drawer-agent");
+  assert.equal(api.statusText(), "컨텍스트 —");
   assert.match(record.getText(), /하위 작업 결과/);
   assert.match(await api.search(children[0], "하위 작업"), /하위 작업 결과/);
   assert.doesNotMatch(api.provider.getTreeItem(row).description, /하위/);
@@ -114,5 +120,30 @@ exports.run = async () => {
   console.log("SHELF_EDITOR", input.viewType, input.uri?.toString());
   assert.equal(input.viewType, "chatgpt.conversationEditor");
   assert.equal(input.uri.toString(), "openai-codex://route/local/" + row.id);
+  assert.equal(api.statusText(), "컨텍스트 50% 남음");
+  append({
+    type: "token_count",
+    info: { last_token_usage: { total_tokens: 39 }, model_context_window: 100 },
+  });
+  await api.refresh();
+  assert.equal(api.statusText(), "컨텍스트 61% 남음");
+  const refreshed = api.list().find((x) => x.id === row.id);
+  assert.match(api.provider.getTreeItem(refreshed).label, /^39% · /);
+  const config = v.workspace.getConfiguration("shelfKR");
+  const previous = config.inspect("contextUsage").globalValue;
+  try {
+    await config.update("contextUsage", false, v.ConfigurationTarget.Global);
+    await api.refresh();
+    assert.doesNotMatch(api.statusText(), /컨텍스트/);
+    assert.doesNotMatch(api.provider.getTreeItem(refreshed).label, /39%/);
+  } finally {
+    await config.update("contextUsage", previous, v.ConfigurationTarget.Global);
+  }
+  await api.refresh();
+  assert.equal(api.statusText(), "컨텍스트 61% 남음");
+  const plain = await v.workspace.openTextDocument({ content: "일반 문서" });
+  await v.window.showTextDocument(plain);
+  assert.doesNotMatch(api.statusText(), /컨텍스트/);
+  console.log("SHELF_REMAINING_OK");
   console.log("SHELF_OK");
 };

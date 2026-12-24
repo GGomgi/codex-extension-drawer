@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -468,7 +468,7 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "대화 파일 끝부분에서 마지막 컨텍스트 사용률을 읽어 표시합니다."
+          "description": "목록에 컨텍스트 사용률을, 하단 상태 표시줄에 현재 대화의 남은 비율을 표시합니다."
         },
         "shelfKR.showAgents": {
           "type": "boolean",

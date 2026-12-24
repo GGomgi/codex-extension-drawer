@@ -51,6 +51,13 @@ const asset = {
     require("node:crypto").createHash("sha256").update(bytes).digest("hex"),
 };
 const release = { tag_name: "v0.10.0", assets: [asset] };
+// Installer tests need a version newer than the running extension.
+const [major, minor] = require("./package.json").version.split(".").map(Number);
+const nextVersion = major + "." + (minor + 1) + ".0";
+const upgrade = {
+  tag_name: "v" + nextVersion,
+  assets: [{ ...asset, name: "codex-extension-drawer-" + nextVersion + ".vsix" }],
+};
 test("stable upgrades only, exact asset, digest required", () => {
   assert.equal(select(release, "0.9.0").next, "0.10.0");
   assert.equal(select(release, "0.10.0"), undefined);
@@ -82,7 +89,7 @@ test("private asset redirect drops auth and rejects corrupt bytes", async (t) =>
 });
 test("manual approval installs verified bytes and cleans up on remote workspace", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) =>
-    url.endsWith("/latest") ? Response.json(release) : new Response(bytes),
+    url.endsWith("/latest") ? Response.json(upgrade) : new Response(bytes),
   );
   const events = [];
   const ctx = {
@@ -310,7 +317,7 @@ test("compact summary follows plan, limits, urgent coupon and billing date", () 
   assert.equal(summary(undefined, {}, now, zone), "사용량 및 갱신");
 });
 test("collapsed panel retains summary in the native title when descriptions disappear", async () => {
-  let provider, changed;
+  let provider, changed, weekly;
   const store = new Map();
   store.get = (k, d) => Map.prototype.get.call(store, k) ?? d;
   store.update = async (k, v) => store.set(k, v);
@@ -344,7 +351,9 @@ test("collapsed panel retains summary in the native title when descriptions disa
       rateLimits: { primary: { usedPercent: 7, windowDurationMins: 10080 } },
     }),
   };
-  const dashboard = require("./dashboard").register(ctx, v, () => client);
+  const dashboard = require("./dashboard").register(ctx, v, () => client, (_, week) => {
+    weekly = week;
+  });
   try {
     provider.resolveWebviewView(panel);
     await dashboard.refresh();
@@ -352,6 +361,22 @@ test("collapsed panel retains summary in the native title when descriptions disa
     panel.visible = false;
     changed();
     assert.match(panel.title, /주간 93% · 쿠폰 3/);
+    assert.equal(weekly.left, 93);
+    client.limits = async () => ({
+      rateLimitsByLimitId: {
+        codex: {
+          primary: { windowDurationMins: 300, usedPercent: 77 },
+          secondary: { windowDurationMins: 10080, usedPercent: 24 },
+        },
+      },
+    });
+    await dashboard.refresh();
+    assert.equal(weekly.left, 76);
+    client.limits = async () => ({ rateLimits: {
+      primary: { windowDurationMins: 300, usedPercent: 10 },
+    } });
+    await dashboard.refresh();
+    assert.equal(weekly, undefined);
     panel.visible = true;
     changed();
     assert.equal(panel.title, "사용량 및 갱신");
@@ -549,7 +574,7 @@ test("manual check supersedes hidden update prompt without duplicate installatio
   const messages = [];
   t.mock.method(globalThis, "fetch", async (url) => {
     assert.ok(url.endsWith("/latest"));
-    return Response.json(release);
+    return Response.json(upgrade);
   });
   const ctx = {
     subscriptions: [],
@@ -582,7 +607,7 @@ test("manual check supersedes hidden update prompt without duplicate installatio
   dismiss("업데이트");
   await initial;
   assert.match(messages[0], /업데이트 확인 중/);
-  assert.match(messages[1], /최신 v0.10.0/);
+  assert.ok(messages[1].endsWith("최신 v" + nextVersion));
 });
 test("GitHub failure surfaces HTTP status and retries", async (t) => {
   let calls = 0,
@@ -886,4 +911,27 @@ test("sound is opt-in and only the nonce-bearing webview player can execute", ()
   assert.equal(output.match(/<script/g).length, 1);
   assert.match(output, /AudioContext/);
   assert.doesNotMatch(output, /unsafe-eval/);
+});
+
+test("long titles follow context used and time, respecting display settings", () => {
+  const title = "긴 한글 대화 제목 ".repeat(15);
+  const label = presentation.conversationLabel;
+  assert.equal(label(title, 57, "7시간", false), "57% · 7시간 " + title);
+  assert.equal(label(title, 0, "2분 25초", true), "0% 사용 · 2분25초 " + title);
+  assert.equal(label(title, 100, "", false), "100% " + title);
+  assert.equal(label(title, null, "방금", false), "— · 방금 " + title);
+  assert.equal(label(title, undefined, "7시간", false), "7시간 " + title);
+  assert.equal(label(title, undefined, "", false), title);
+});
+
+test("status uses context remaining and weekly remaining, including zero and missing data", () => {
+  const text = presentation.remainingText;
+  const week = { left: 76, end: now + 1 };
+  assert.equal(text(39, week, now), "컨텍스트 61%  │  주간 76% 남음");
+  assert.equal(text(0, week, now + 1), "컨텍스트 100% 남음");
+  assert.equal(text(100), "컨텍스트 0% 남음");
+  assert.equal(text(null), "컨텍스트 —");
+  assert.equal(text(undefined, { left: 0 }), "주간 0% 남음");
+  assert.equal(text(undefined), "");
+  assert.equal(text(null, week, now), "컨텍스트 —  │  주간 76% 남음");
 });
