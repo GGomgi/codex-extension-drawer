@@ -61,6 +61,33 @@ exports.run = async () => {
   } finally {
     await v.commands.executeCommand("shelfKR.toggleRunning");
   }
+  const other = api.list().find((r) => r.id !== row.id);
+  const otherLog = dir + fs.readdirSync(dir).find((n) => n.endsWith(other.id + ".jsonl"));
+  const otherTurn = require("node:crypto").randomUUID();
+  const otherEvent = (type) => fs.appendFileSync(otherLog, JSON.stringify({
+    timestamp: new Date().toISOString(),
+    type: "event_msg",
+    payload: { type, turn_id: otherTurn },
+  }) + "\n");
+  await v.commands.executeCommand("shelfKR.pin", other);
+  otherEvent("task_started");
+  // One large record pushes the second start out of the context tail.
+  fs.appendFileSync(otherLog, JSON.stringify({
+    timestamp: new Date().toISOString(),
+    type: "event_msg",
+    payload: { type: "agent_message", phase: "commentary", message: "x".repeat(900000) },
+  }) + "\n");
+  await api.refresh();
+  const running = () => api.roots().find((s) => s.id === "running")?.items || [];
+  assert.deepEqual(new Set(running().map((r) => r.id)), new Set([row.id, other.id]));
+  await checkSpinners(api, ["recent/" + row.id, "pins/" + other.id,
+    "running/" + row.id, "running/" + other.id]);
+  otherEvent("task_complete");
+  await api.refresh();
+  assert.deepEqual(running().map((r) => r.id), [row.id]);
+  await checkSpinners(api, ["recent/" + row.id, "running/" + row.id]);
+  await v.commands.executeCommand("shelfKR.unpin", other);
+  console.log("SHELF_CONCURRENT_OK");
   console.log("SHELF_RUNNING_OK");
   append({ type: "agent_message", message: "새 테스트 답변" });
   append({
@@ -69,6 +96,7 @@ exports.run = async () => {
     last_agent_message: "새 테스트 답변",
   });
   await api.refresh();
+  await checkSpinners(api, []);
   assert.match(description(), /새 답변/);
   assert.ok(!api.roots().some((x) => x.id === "running"));
   assert.doesNotMatch(description(), /완료/);
@@ -152,6 +180,15 @@ exports.run = async () => {
 function probe(api) {
   const tree = document.getElementById("tree");
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "spinners") {
+      const spins = [...tree.querySelectorAll("[data-thread] .spin")].map((icon) => ({
+        key: icon.closest(".row").dataset.key,
+        green: icon.style.color.includes("charts-green"),
+        rotating: getComputedStyle(icon).animationName === "spin",
+      }));
+      api.postMessage({ type: "spinReport", spins });
+      return;
+    }
     if (!["measure", "testDrop", "testOpen"].includes(data.type)) return;
     try {
       const row = [...tree.children].find((r) => r.dataset.key === data.key);
@@ -241,6 +278,22 @@ async function measure(api, row) {
     }
     assert.ok(report.sizes[0].title > report.sizes[2].title);
     return report.menu;
+  } finally {
+    listener.dispose();
+  }
+}
+
+async function checkSpinners(api, keys) {
+  const web = api.listView.webview;
+  let spins;
+  const listener = web.onDidReceiveMessage((data) => {
+    if (data.type === "spinReport") spins = data.spins;
+  });
+  try {
+    await web.postMessage({ type: "spinners" });
+    await until(() => spins);
+    assert.deepEqual(spins.map((s) => s.key).sort(), keys.sort());
+    for (const spin of spins) assert.ok(spin.green && spin.rotating);
   } finally {
     listener.dispose();
   }

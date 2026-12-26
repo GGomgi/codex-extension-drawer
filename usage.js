@@ -1,4 +1,4 @@
-const { activity, apply } = require("./activity");
+const { activity, apply, recent } = require("./activity");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
@@ -38,7 +38,40 @@ function latest(lines) {
   }
   return undefined;
 }
-// Only inspect bounded tails of the current account's session logs. Cache counts and task states only.
+const blockSize = 64 * 1024;
+const contextLimit = 512 * 1024;
+const activityLimit = 8 * 1024 * 1024;
+
+// Read complete lines backwards. A single large image or tool result must
+// neither hide the preceding event nor accumulate in memory without a bound.
+async function* tail(handle, size, limit) {
+  const floor = Math.max(0, size - limit);
+  let carry = Buffer.alloc(0);
+  for (let end = size; end > floor;) {
+    const length = Math.min(blockSize, end - floor);
+    end -= length;
+    const block = Buffer.alloc(length);
+    const read = await handle.read(block, 0, length, end);
+    if (read.bytesRead !== length) throw Error("세션 파일 변경");
+    const split = end ? block.indexOf(10) : -1;
+    if (end && split < 0) {
+      carry = carry && carry.length + length <= contextLimit
+        ? Buffer.concat([block, carry])
+        : null;
+      yield { bytes: size - end };
+      continue;
+    }
+    const start = split + 1;
+    const lines = carry
+      ? Buffer.concat([block.subarray(start), carry])
+      : block.subarray(start, block.lastIndexOf(10) + 1);
+    yield { text: lines.toString(), offset: end + start, bytes: size - end };
+    carry = block.subarray(0, start);
+  }
+}
+
+// Cache counters and event metadata only. Scan farther for a recent session
+// only when its newest task boundary is outside the context window.
 function reader(
   home = process.env.CODEX_HOME || path.join(os.homedir(), ".codex"),
 ) {
@@ -53,46 +86,48 @@ function reader(
       return;
     const st = await fs.stat(file);
     if (!st.isFile()) return;
-    const key = st.mtimeMs + "-" + st.size;
-    if (cache.get(file)?.key === key) {
-      apply(row, cache.get(file).info);
-      return cache.get(file).value;
+    const identity = [st.dev, st.ino, st.birthtimeMs].join("-");
+    const key = [identity, st.mtimeMs, st.size].join("-");
+    const previous = cache.get(file);
+    if (previous?.key === key) {
+      apply(row, previous.info);
+      return previous.value;
     }
     const handle = await fs.open(file, "r");
     try {
       const answered = new Set();
-      let end = st.size,
-        rest = "",
-        value,
-        info = { mtime: st.mtimeMs };
-      for (
-        let i = 0;
-        i < 8 && end > 0 && (value === undefined || !info.state || !info.reply);
-        i++
-      ) {
-        const size = Math.min(end, 65536);
-        end -= size;
-        const data = Buffer.alloc(size);
-        await handle.read(data, 0, size, end);
-        const chunk = data.toString() + rest;
-        const pos = end ? chunk.indexOf("\n") : -1;
-        if (end && pos < 0) {
-          rest = chunk;
+      const info = { mtime: st.mtimeMs };
+      const limit = recent(st.mtimeMs) ? activityLimit : contextLimit;
+      const growing = previous?.identity === identity && st.size > previous.size;
+      let value;
+      for await (const { text, offset, bytes } of tail(handle, st.size, limit)) {
+        if (!text) {
+          if (bytes >= contextLimit && info.state) break;
           continue;
         }
-        if (value === undefined) value = latest(chunk.slice(pos + 1));
+        if (bytes <= contextLimit && value === undefined) value = latest(text);
         if (!info.state || !info.reply) {
-          const found = activity(chunk.slice(pos + 1), answered);
+          const found = activity(text, answered);
           if (!info.state && found.state) {
             info.state = found.state;
             info.turn = found.turn;
             info.since = found.since;
           }
-          info.reply ??= found.reply;
+          if (bytes <= contextLimit) info.reply ??= found.reply;
         }
-        rest = chunk.slice(0, pos);
+        // Reuse a known start only after examining all newer events.
+        if (
+          !info.state && growing && offset <= previous.size &&
+          previous.info.state === "시작됨"
+        ) {
+          info.state = previous.info.state;
+          info.turn = previous.info.turn;
+          info.since = previous.info.since;
+        }
+        if (info.state && (bytes >= contextLimit || (value !== undefined && info.reply)))
+          break;
       }
-      cache.set(file, { key, value, info });
+      cache.set(file, { key, identity, size: st.size, value, info });
       apply(row, info);
       return value;
     } finally {

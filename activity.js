@@ -51,23 +51,26 @@ function activity(chunk, answered = new Set()) {
   }
   return result;
 }
+const recent = (mtime) => Date.now() - mtime < 5 * 60 * 1000;
 function apply(row, info) {
   row.reply = info.reply;
   row.turn = info.turn;
-  if (
-    (info.state === "시작됨" && (!row.status || row.status === "진행 중")) ||
-    (info.state === "답변 대기" && row.status !== "승인 대기")
-  )
+  // A separate app-server can report idle for work owned by the editor.
+  // Explicit approval/input and error signals always win.
+  if (row.status === "답변 대기" && info.state === "답변 대기")
     row.since = info.since;
-  if (info.state === "답변 대기" && (!row.status || row.status === "진행 중")) {
-    row.status = "답변 대기";
+  if (row.status && !["대기", "진행 중"].includes(row.status)) return;
+  if (info.state === "답변 대기") {
+    row.status = info.state;
+    row.since = info.since;
     return;
   }
-  if (row.status && row.status !== "대기") return;
   if (info.state === "시작됨") {
-    if (!row.status)
-      row.status = Date.now() - info.mtime < 300000 ? "진행 중" : "상태 미확인";
-  } else if (info.state) row.status = info.state;
+    if (row.status === "진행 중" || recent(info.mtime)) {
+      row.status = "진행 중";
+      row.since = info.since;
+    } else if (!row.status) row.status = "상태 미확인";
+  } else if (row.status !== "진행 중" && info.state) row.status = info.state;
 }
 function observe(previous, row, focused, now = Date.now()) {
   const reply = row.reply || previous?.reply;
@@ -146,4 +149,4 @@ async function search(call, row, query, token) {
     seen.add(cursor);
   } while (cursor);
 }
-module.exports = { activity, apply, observe, search, snippet };
+module.exports = { activity, apply, observe, search, snippet, recent };

@@ -950,3 +950,61 @@ test("status uses context remaining and weekly remaining, including zero and mis
   assert.equal(text(undefined), "");
   assert.equal(text(null, week, now), "컨텍스트 —  │  주간 76% 남음");
 });
+
+test("recent task events override an idle snapshot but never approval, input, or error", () => {
+  const event = { state: "시작됨", since: now, mtime: Date.now() };
+  const idle = { status: "대기" };
+  apply(idle, event);
+  assert.equal(idle.status, "진행 중");
+  assert.equal(idle.since, now);
+  for (const status of ["승인 대기", "답변 대기", "오류"]) {
+    const row = { status };
+    apply(row, event);
+    assert.equal(row.status, status);
+    assert.equal(row.since, undefined);
+  }
+  const stopped = { status: "대기" };
+  apply(stopped, { ...event, mtime: Date.now() - 300001 });
+  assert.notEqual(stopped.status, "진행 중");
+});
+
+test("two long sessions retain independent start times and stop one at a time", async (t) => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "drawer-tasks-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  await fs.mkdir(path.join(home, "sessions"));
+  const file = (id) => path.join(home, "sessions", "rollout-" + id + ".jsonl");
+  const event = (type, turn_id, extra) => JSON.stringify({
+    timestamp: new Date(now + (turn_id === b ? 5000 : 0)).toISOString(),
+    type: "event_msg", payload: { type, turn_id, ...extra },
+  }) + "\n";
+  const huge = JSON.stringify({ type: "response_item", payload: {
+    type: "function_call_output", output: "x".repeat(900000),
+  } }) + "\n";
+  const tokens = event("token_count", a, { info: {
+    last_token_usage: { total_tokens: 64 }, model_context_window: 100,
+  } });
+  const read = require("./usage").reader(home);
+  const list = async () => {
+    const rows = [a, b].map((id) => ({ id, file: file(id) }));
+    await read(rows);
+    return rows;
+  };
+  await fs.writeFile(file(a), event("task_started", a) + huge + tokens);
+  await fs.writeFile(file(b), tokens + event("turn_started", b) + huge);
+  const initial = await list();
+  assert.deepEqual(initial.map((r) => r.since), [now, now + 5000]);
+  assert.equal(initial[0].context.percent, 64);
+  assert.equal(initial[1].context, undefined);
+  assert.deepEqual(initial.map((r) => r.status), ["진행 중", "진행 중"]);
+  await fs.appendFile(file(b), event("token_count", b));
+  await fs.appendFile(file(a), event("task_complete", a));
+  const midway = await list();
+  assert.deepEqual(midway.map((r) => r.status), ["완료", "진행 중"]);
+  assert.equal(midway[1].since, now + 5000);
+  await fs.appendFile(file(b), event("turn_aborted", b));
+  assert.deepEqual((await list()).map((r) => r.status), ["완료", "중단"]);
+  await fs.writeFile(file(a), tokens);
+  assert.equal((await list())[0].status, undefined);
+});
