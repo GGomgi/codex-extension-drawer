@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -96,6 +96,18 @@
         "title": "업데이트 확인",
         "category": "Codex 확장서랍",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "shelfKR.openUsage",
+        "title": "Codex 사용량 및 쿠폰 열기 (브라우저)",
+        "category": "Codex 확장서랍",
+        "icon": "$(account)"
+      },
+      {
+        "command": "shelfKR.openAccount",
+        "title": "ChatGPT 계정 설정 열기 (브라우저)",
+        "category": "Codex 확장서랍",
+        "icon": "$(settings-gear)"
       },
       {
         "command": "shelfKR.usageRefresh",
@@ -219,14 +231,24 @@
           "group": "updates"
         },
         {
+          "command": "shelfKR.openUsage",
+          "when": "view == shelfKR.usage",
+          "group": "navigation@1"
+        },
+        {
+          "command": "shelfKR.openAccount",
+          "when": "view == shelfKR.usage",
+          "group": "navigation@2"
+        },
+        {
           "command": "shelfKR.usageRefresh",
           "when": "view == shelfKR.usage",
-          "group": "navigation"
+          "group": "navigation@3"
         },
         {
           "command": "shelfKR.billing",
           "when": "view == shelfKR.usage",
-          "group": "navigation"
+          "group": "more@1"
         },
         {
           "command": "shelfKR.expiry",

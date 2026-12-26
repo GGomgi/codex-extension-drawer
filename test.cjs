@@ -268,6 +268,51 @@ test("calendar and dashboard omit notes in export and escape untrusted text", ()
   assert.equal(ics.match(/BEGIN:VEVENT/g).length, 3);
   assert.match(ics, /DTSTART;VALUE=DATE:20270104/);
 });
+test("coupon links follow available resets in all three dashboard layouts", () => {
+  function links(availableCount, credits) {
+    const page = html(
+      { rateLimitResetCredits: { availableCount, credits } },
+      { expiry: now + hour }, now, zone, "ok",
+    );
+    return (page.match(/href="command:shelfKR\.openUsage"[^>]*>쿠폰 사용 ↗/g) || []).length;
+  }
+  assert.equal(links(1, [credit("soon", 0.25)]), 3);
+  assert.equal(links(1, [credit("never", null)]), 3);
+  assert.equal(links(2, [credit("one", 2), credit("two", 3)]), 3);
+  assert.equal(links(1, []), 3);
+  assert.equal(links(1, [credit("expired", 0)]), 0);
+  assert.equal(links(0, [credit("stale", 1)]), 0);
+  assert.equal(links(undefined, []), 0);
+});
+test("usage and account commands open fixed browser URLs without any Codex calls", async () => {
+  const { contributes } = require("./package.json");
+  const urls = [], warnings = [];
+  const ctx = { subscriptions: [], extensionMode: 2 };
+  const v = {
+    ExtensionMode: { Production: 1 },
+    Uri: { parse: (url) => new URL(url) },
+    env: { openExternal: async (uri) => urls.push(uri.href) === 1 },
+    window: {
+      registerWebviewViewProvider: () => ({ dispose() {} }),
+      showWarningMessage: (text) => warnings.push(text),
+    },
+  };
+  const panel = require("./dashboard").register(ctx, v, () => assert.fail("unexpected account access"));
+  try {
+    for (const id of ["openUsage", "openAccount"]) {
+      const command = "shelfKR." + id;
+      assert.ok(contributes.commands.some((c) => c.command === command));
+      assert.ok(contributes.menus["view/title"].some((c) =>
+        c.command === command && c.when === "view == shelfKR.usage" && c.group.startsWith("navigation")));
+      await panel.action(id, "https://example.org");
+    }
+    assert.deepEqual(urls, ["https://chatgpt.com/settings/usage", "https://chatgpt.com/#settings/Account"]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes(urls[1]));
+  } finally {
+    ctx.subscriptions.forEach((s) => s.dispose());
+  }
+});
 test("dashboard scopes reminders by user, suppresses duplicates in shared storage, survives missing rate data", async () => {
   const fs = require("node:fs/promises");
   const dir = await fs.mkdtemp(
@@ -378,6 +423,7 @@ test("collapsed panel retains summary in the native title when descriptions disa
   try {
     provider.resolveWebviewView(panel);
     await dashboard.refresh();
+    assert.ok(panel.webview.options.enableCommandUris.includes("shelfKR.openUsage"));
     assert.equal(panel.title, "사용량 및 갱신");
     panel.visible = false;
     changed();

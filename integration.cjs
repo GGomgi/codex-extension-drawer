@@ -3,6 +3,10 @@ const assert = require("node:assert/strict");
 exports.run = async () => {
   const ext = v.extensions.getExtension("local-shelf.thread-shelf-kr");
   const api = await ext.activate();
+  const commands = await v.commands.getCommands(true);
+  for (const id of ["shelfKR.openUsage", "shelfKR.openAccount"])
+    assert.ok(commands.includes(id), "missing " + id);
+  console.log("SHELF_USAGE_COMMANDS_OK");
   await v.commands.executeCommand("shelfKR.list.focus");
   await api.refresh();
   assert.equal(api.list().length, 27);

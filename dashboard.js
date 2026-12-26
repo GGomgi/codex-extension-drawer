@@ -9,10 +9,16 @@ const {
   calendar,
 } = require("./usage");
 const commands = {
+  openUsage: "Codex 사용량 및 쿠폰 열기",
+  openAccount: "ChatGPT 계정 설정 열기",
   usageRefresh: "사용량 새로고침",
   billing: "결제일 설정",
   expiry: "쿠폰 만료일 설정",
   calendar: "캘린더로 내보내기",
+};
+const pages = {
+  openUsage: "https://chatgpt.com/settings/usage",
+  openAccount: "https://chatgpt.com/#settings/Account",
 };
 const escape = (s) =>
   String(s)
@@ -88,6 +94,9 @@ function html(data, prefs, now, zone, status, sound = false) {
   const couponTone = urgency((dates[0]?.end - now) / 86400000);
   const countText = count == null ? "조회 불가" : count + "개";
   const first = dates[0];
+  const redeem = count > 0 && (missing || first)
+    ? '<a class="redeem" href="command:shelfKR.openUsage" title="브라우저에서 사용량을 열고 쿠폰 사용을 직접 확인합니다">쿠폰 사용 ↗</a>'
+    : "";
   const expires = first
     ? Number.isFinite(first.end)
       ? duration(first.end - now)
@@ -153,11 +162,16 @@ function html(data, prefs, now, zone, status, sound = false) {
  footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:.93em}
  .soon,.soon a{color:var(--vscode-charts-yellow,#cca700)}
  .urgent,.urgent a{color:var(--vscode-errorForeground,#e55);font-weight:600}
+ .coupon{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px}
+ .coupon .redeem{margin-left:auto}
+ a.redeem{white-space:nowrap;font-size:.93em;font-weight:500;color:var(--vscode-textLink-foreground)}
+ a.redeem:hover{color:var(--vscode-textLink-activeForeground)}
  button{background:none;border:0;padding:0;font:inherit;color:var(--vscode-textLink-foreground);cursor:pointer;text-decoration:underline}
  .compact,.inline{display:none}
  .row{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-variant-numeric:tabular-nums}
  .row span{font-size:.94em}
  .row b{white-space:nowrap}
+ .row:has(.redeem){flex-wrap:wrap;row-gap:0}
  @media(max-height:${miniHeight}px){
  body{padding:1px 11px;line-height:1.4}
  .details{display:none}
@@ -169,7 +183,8 @@ function html(data, prefs, now, zone, status, sound = false) {
  @media(max-height:${limits.length > 1 ? 123 : 96}px){.compact footer{display:none}}
  @media(max-height:${summaryHeight}px){
  .compact .mini{display:none}
- .inline{display:block;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .inline{display:flex;align-items:baseline;gap:6px}
+ .inline span{font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
  }
  @media(min-height:${miniHeight + 1}px) and (max-height:300px){
  section{padding:4px 0}
@@ -178,17 +193,17 @@ function html(data, prefs, now, zone, status, sound = false) {
  }
  </style></head><body>
  <div class="compact">
- <div class="inline" title="${escape(inline)}">${escape(inline)}</div>
+ <div class="inline"><span title="${escape(inline)}">${escape(inline)}</span>${redeem}</div>
  <div class="mini">
  ${short || "<small>" + escape(status) + "</small>"}
- <div class="row ${couponTone}"><b>쿠폰 ${countText}</b><span title="${Number.isFinite(first?.end) ? stamp(first.end, zone) + " " + escape(zone) : ""}">${expires ? (Number.isFinite(first?.end) ? "만료 " : "") + expires : ""}</span></div>
+ <div class="row ${couponTone}"><b>쿠폰 ${countText}</b><span title="${Number.isFinite(first?.end) ? stamp(first.end, zone) + " " + escape(zone) : ""}">${expires ? (Number.isFinite(first?.end) ? "만료 " : "") + expires : ""}</span>${redeem}</div>
  <div class="row ${billTone}"><b>다음 결제</b><span>${link("billing", date ? escape(date.slice(5).replace("-", "/")) + " · " + billing : "날짜 등록")}</span></div>
  <footer>${link("calendar", "캘린더 내보내기")} ${link("usageRefresh", "새로고침")}</footer></div></div>
  <div class="details">
  <small>${escape(status)}</small>
  ${blocks || "<section>한도 정보 없음</section>"}
  <section><b>초기화 쿠폰</b><strong class="${couponTone}">${countText}</strong>
- ${dates.map((c) => '<small class="' + urgency((c.end - now) / 86400000) + '" title="' + (Number.isFinite(c.end) ? stamp(c.end, zone) + " " + escape(zone) : "") + '">' + (c.manual ? "직접 입력 · " : "") + (Number.isFinite(c.end) ? "만료까지 " + duration(c.end - now) : "만료 없음") + "</small>").join("")}
+ <div class="coupon"><div>${dates.map((c) => '<small class="' + urgency((c.end - now) / 86400000) + '" title="' + (Number.isFinite(c.end) ? stamp(c.end, zone) + " " + escape(zone) : "") + '">' + (c.manual ? "직접 입력 · " : "") + (Number.isFinite(c.end) ? "만료까지 " + duration(c.end - now) : "만료 없음") + "</small>").join("")}</div>${redeem}</div>
  ${missing ? "<small>상세 정보 일부 또는 전체 미제공 · " + link("expiry", "만료일 설정") + "</small>" : ""}</section>
  <section class="${billTone}"><b>다음 결제</b><strong>${billing}</strong>
  <small>${link("billing", date ? escape(date) + " · 수정" : "날짜 등록")} ${escape(prefs.note || "")}</small></section>
@@ -342,6 +357,12 @@ function register(ctx, v, server, onSummary = () => {}) {
     return busy;
   }
   async function action(id) {
+    if (Object.hasOwn(pages, id)) {
+      const url = pages[id];
+      if (!(await v.env.openExternal(v.Uri.parse(url))))
+        return ui.showWarningMessage("브라우저에서 직접 열어 주세요. " + url);
+      return;
+    }
     if (id === "usageRefresh") return refresh();
     await refresh();
     if (id === "calendar") {
