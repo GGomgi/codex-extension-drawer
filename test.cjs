@@ -3,6 +3,27 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { route, readPages } = require("./history");
 const { sections, toggle, move } = require("./model");
+const { releaseNotes } = require("./.github/release-notes.cjs");
+
+test("release notes include only the exact version and its subsections", () => {
+  const log = [
+    "# 변경 기록", "## 0.11.10 · 2026-12-26", "다음 버전",
+    "## 0.11.1 · 2026-12-26", "- 동시 실행", "### 안내", "목록 개선",
+    "## 0.11.0 · 2026-12-25", "이전 버전",
+  ].join("\r\n");
+  const notes = releaseNotes(log, "0.11.1", "owner/repo");
+  assert.match(notes, /^## v0\.11\.1 변경 사항\n\n- 동시 실행\n### 안내\n목록 개선/);
+  assert.ok(notes.includes("https://github.com/owner/repo/blob/main/README.md#업데이트-내역"));
+  assert.doesNotMatch(notes, /이전 버전|다음 버전/);
+});
+
+test("release notes reject missing, duplicate or empty entries", () => {
+  const entry = "## 1.0.0 · 2026-12-26\n- 변경\n";
+  assert.throws(() => releaseNotes(entry, "1.0.1", "owner/repo"), /정확히 하나/);
+  assert.throws(() => releaseNotes(entry.repeat(2), "1.0.0", "owner/repo"), /정확히 하나/);
+  assert.throws(() => releaseNotes("## 1.0.0\n\n## 0.9.0\n- 이전", "1.0.0", "owner/repo"), /비어/);
+});
+
 const a = randomUUID(),
   b = randomUUID(),
   c = randomUUID();

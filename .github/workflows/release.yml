@@ -29,10 +29,14 @@ jobs:
           npx --yes --package=@vscode/vsce@4.1.1 vsce package --no-dependencies --skip-license --allow-missing-repository -o "$file"
           unzip -t "$file"
           sha256sum "$file" > "$file.sha256"
+      - name: Prepare Korean release notes
+        run: node .github/release-notes.cjs > release-notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: codex-extension-drawer-*.vsix*
+          path: |
+            codex-extension-drawer-*.vsix*
+            release-notes.md
           if-no-files-found: error
   release:
     needs: build
@@ -49,4 +53,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c *.sha256
-          gh release create "$GITHUB_REF_NAME" *.vsix *.sha256 --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"
+          test -s release-notes.md
+          gh release create "$GITHUB_REF_NAME" *.vsix *.sha256 --verify-tag --notes-file release-notes.md --generate-notes --repo "$GITHUB_REPOSITORY"
