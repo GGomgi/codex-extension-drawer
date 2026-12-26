@@ -7,7 +7,6 @@ const editor = "chatgpt.conversationEditor";
 function activate(ctx) {
   const update = require("./updates").register(ctx, v);
   const state = ctx.workspaceState.get("layout2", { groups: [], pins: [] });
-  const event = new v.EventEmitter();
   const official = v.extensions.getExtension("openai.chatgpt");
   let rows = [],
     connection,
@@ -47,7 +46,7 @@ function activate(ctx) {
     if (!records[id]?.unread) return;
     records[id].unread = false;
     void ctx.workspaceState.update("activity1", records);
-    event.fire();
+    view.update();
   }
   function track(list) {
     const current = activeId();
@@ -220,7 +219,6 @@ function activate(ctx) {
     ...sections(rows, state),
   ];
   const provider = {
-    onDidChangeTreeData: event.event,
     getChildren(parent) {
       if (!parent)
         return roots().filter((x) => x.kind === "group" || x.items.length);
@@ -229,17 +227,13 @@ function activate(ctx) {
           ...t,
           parent: parent.parent + "/" + parent.id,
         }));
-      return (
-        roots()
-          .find((s) => s.id === parent.id)
-          ?.items.map((t) => ({ ...t, parent: parent.id })) || []
-      );
+      return parent.items.map((t) => ({ ...t, parent: parent.id }));
     },
     getTreeItem(r) {
-      const item = new v.TreeItem(
-        r.name,
-        r.kind ? 2 : !ui.shortcut(r.parent) && agents.has(r.id) ? 1 : 0,
-      );
+      const item = {
+        label: r.name,
+        collapsibleState: r.kind ? 2 : !ui.shortcut(r.parent) && agents.has(r.id) ? 1 : 0,
+      };
       if (r.kind) {
         item.id = r.id;
         item.contextValue = r.kind;
@@ -265,11 +259,6 @@ function activate(ctx) {
           : pinned
             ? "fixed"
             : "plain";
-        item.command = {
-          command: "shelfKR.open",
-          title: "공식 Codex에서 열기",
-          arguments: [r],
-        };
         item.iconPath = new v.ThemeIcon(pinned ? "pinned" : "comment");
         item.tooltip = [
           r.name,
@@ -307,7 +296,7 @@ function activate(ctx) {
           item.tooltip +=
             "\n" +
             (c
-              ? "마지막 컨텍스트 " +
+              ? "컨텍스트 " + ui.remainingPercent(c.percent) + " 남음 · 사용 " +
                 c.used.toLocaleString() +
                 " / " +
                 c.max.toLocaleString() +
@@ -329,7 +318,6 @@ function activate(ctx) {
           ]
             .filter(Boolean)
             .join("\n");
-          item.command.title = "하위 에이전트 기록 보기";
         }
         const parts = [];
         const status = config.get("showStatus") ? r.status : undefined;
@@ -365,12 +353,10 @@ function activate(ctx) {
           parts.push(progress.label);
           item.tooltip += "\n" + progress.tooltip;
         }
-        item.label = ui.conversationLabel(
-          item.label,
-          config.get("contextUsage") ? (r.context?.percent ?? null) : undefined,
-          time,
-          detail,
-        );
+        item.remaining = config.get("contextUsage")
+          ? ui.remainingPercent(r.context?.percent)
+          : "";
+        item.time = time.replaceAll(" ", "");
         item.description = [...parts, item.description]
           .filter(Boolean)
           .join(" · ");
@@ -378,51 +364,25 @@ function activate(ctx) {
       return item;
     },
   };
-  const mime = "application/vnd.code.tree.shelfkr.list";
-  const dragSession = randomUUID();
-  const dragAndDropController = {
-    dragMimeTypes: [mime],
-    dropMimeTypes: [mime],
-    handleDrag([row], transfer) {
-      if (
-        !row ||
-        ui.shortcut(row.parent) ||
-        row.owner ||
-        (row.kind && row.kind !== "group")
-      )
-        return;
-      const { id, parent, kind } = row;
-      transfer.set(
-        mime,
-        new v.DataTransferItem({ dragSession, id, parent, kind }),
-      );
+  async function moveRow(source, target) {
+    if (
+      ui.shortcut(source.parent) ||
+      ui.shortcut(target.id) ||
+      ui.shortcut(target.parent) ||
+      (source.kind && source.kind !== "group")
+    ) return;
+    if (drop(state, source, target)) {
+      await ctx.workspaceState.update("layout2", state);
+      view.update();
+    }
+  }
+  const view = require("./listView").register(ctx, v, provider, {
+    moveRow,
+    selectedId,
+    onVisibility(visible) {
+      describe();
+      if (visible) refresh();
     },
-    async handleDrop(target, transfer, token) {
-      const source = transfer.get(mime)?.value;
-      if (
-        ui.shortcut(target?.id) ||
-        ui.shortcut(target?.parent) ||
-        token.isCancellationRequested ||
-        source?.dragSession !== dragSession
-      )
-        return;
-      if (
-        !source.kind &&
-        !roots()
-          .find((g) => g.id === source.parent)
-          ?.items.some((r) => r.id === source.id)
-      )
-        return;
-      if (drop(state, source, target)) {
-        await ctx.workspaceState.update("layout2", state);
-        event.fire();
-      }
-    },
-  };
-  const view = v.window.createTreeView("shelfKR.list", {
-    treeDataProvider: provider,
-    dragAndDropController,
-    showCollapseAll: true,
   });
   const readUsage = require("./usage").reader();
   function server() {
@@ -501,7 +461,7 @@ function activate(ctx) {
       view.message = rows.length
         ? warning
         : "대화가 없습니다. Codex 로그인, SSH 설치 위치와 작업 폴더 필터를 확인하세요.";
-      event.fire();
+      view.update();
     })()
       .catch((e) => {
         if (!disposed) {
@@ -511,7 +471,7 @@ function activate(ctx) {
           showSummary();
           view.description = undefined;
           view.message = "목록 조회 실패 · " + e.message;
-          event.fire();
+          view.update();
         }
         connection?.stop();
       })
@@ -519,6 +479,11 @@ function activate(ctx) {
         loading = undefined;
       });
     return loading;
+  }
+  // A user-initiated refresh must include changes made during an earlier poll.
+  async function refreshLatest() {
+    if (loading) await loading;
+    if (!disposed) return refresh();
   }
   async function open(row) {
     if (row.owner) {
@@ -573,9 +538,14 @@ function activate(ctx) {
     return group || state.groups.at(-1);
   }
   async function handle(id, r) {
+    if (r?.shelfKey) {
+      r = view.lookup(r.shelfKey);
+      if (!r) return;
+    }
     if (Object.hasOwn(dashboard.commands, id)) return panel.action(id);
+    if (id === "collapse") return view.collapse();
     if (id === "update") return update(true);
-    if (id === "refresh") return refresh();
+    if (id === "refresh") return refreshLatest();
     if (id === "fresh")
       return v.commands.executeCommand("chatgpt.newCodexPanel");
     if (id === "open") return open(r);
@@ -612,7 +582,7 @@ function activate(ctx) {
       for (const r of [...rows, ...index.values()])
         if (records[r.id]) records[r.id].unread = false;
       await ctx.workspaceState.update("activity1", records);
-      event.fire();
+      view.update();
       return;
     }
     if (id === "find") {
@@ -684,7 +654,7 @@ function activate(ctx) {
       move(list, group || r.id, id === "up" ? -1 : 1);
     }
     await ctx.workspaceState.update("layout2", state);
-    event.fire();
+    view.update();
   }
   for (const { command } of require("./package.json").contributes.commands)
     ctx.subscriptions.push(
@@ -699,6 +669,7 @@ function activate(ctx) {
   }
   function tabChanged() {
     markRead(activeId());
+    view.select();
     showSummary();
     const id = needsContext();
     if (id && !index.has(id) && !rows.some((r) => r.id === id)) refresh();
@@ -716,17 +687,11 @@ function activate(ctx) {
       refresh();
   }, 15000);
   ctx.subscriptions.push(
-    view,
-    event,
     v.window.tabGroups.onDidChangeTabs(tabChanged),
     v.window.tabGroups.onDidChangeTabGroups(tabChanged),
     v.window.onDidChangeWindowState(() => markRead(activeId())),
-    view.onDidChangeVisibility((e) => {
-      describe();
-      if (e.visible) refresh();
-    }),
     v.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("shelfKR")) refresh();
+      if (e.affectsConfiguration("shelfKR")) refreshLatest();
     }),
     v.workspace.onDidChangeWorkspaceFolders(refresh),
     {
@@ -741,12 +706,12 @@ function activate(ctx) {
   if (view.visible || needsContext()) refresh();
   if (ctx.extensionMode === v.ExtensionMode.Test)
     return {
-      refresh,
+      refresh: refreshLatest,
       list: () => rows,
       statusText: () => bottom.text,
       roots,
       provider,
-      dragAndDropController,
+      listView: view,
       search: (r, q) => server().search(r, q, {}),
     };
 }

@@ -117,25 +117,19 @@ module.exports.running = running;
 module.exports.elapsed = elapsed;
 module.exports.shortcut = shortcut;
 
-// TreeItem descriptions can be clipped before the label. Keep the short
-// measurements at the leading edge, without changing the stored title.
-// undefined means hidden, null means no saved measurement.
-function conversationLabel(title, context, time, detail) {
-  const values = [];
-  if (context !== undefined)
-    values.push(context === null ? "—" : context + (detail ? "% 사용" : "%"));
-  if (time) values.push(time.replaceAll(" ", ""));
-  return values.length ? values.join(" · ") + " " + title : title;
+// Both the drawer and the status bar show the remainder of the same snapshot.
+function remainingPercent(used) {
+  return Number.isFinite(used) ? 100 - used + "%" : "—";
 }
 
 function remainingText(context, week, now = Date.now()) {
   const parts = [];
   if (context !== undefined)
-    parts.push("컨텍스트 " + (context === null ? "—" : 100 - context + "%"));
+    parts.push("컨텍스트 " + remainingPercent(context));
   const showWeek = week && (!week.end || week.end > now);
   if (showWeek) parts.push("주간 " + week.left + "%");
   const suffix = showWeek || Number.isFinite(context) ? " 남음" : "";
   return parts.join("  │  ") + suffix;
 }
-module.exports.conversationLabel = conversationLabel;
+module.exports.remainingPercent = remainingPercent;
 module.exports.remainingText = remainingText;

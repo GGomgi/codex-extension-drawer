@@ -1,0 +1,216 @@
+// Executed only inside the drawer webview. Never interpolate a title as HTML.
+module.exports = function listClient() {
+  const api = acquireVsCodeApi();
+  const tree = document.getElementById("tree");
+  const toggled = new Set(api.getState()?.toggled || []);
+  let roots = [], selected, cursor, dragging, pending;
+  const paths = {
+    arrow: "M6 3l5 5-5 5",
+    comment: "M2 2h12v9H7l-4 3v-3H2z",
+    folder: "M1 3h5l2 2h7v8H1z",
+    pinned: "M9 1l6 6-2 0-4 4v3L2 7h3l4-4zM6 10l-5 5",
+    history: "M2 7a6 6 0 1 1 1 5M1 3v4h4M8 4v4l3 2",
+    bell: "M2 12h12l-2-3V6a4 4 0 0 0-8 0v3zM7 14h2",
+    question: "M5 5a3 3 0 1 1 5 2L8 9v1M8 13v.5",
+    "sync~spin": "M2 7a6 6 0 0 1 11-2M13 1v4H9M14 9a6 6 0 0 1-11 2M3 15v-4h4",
+    "debug-pause": "M5 2v12M11 2v12",
+    error: "M8 2a6 6 0 1 1-.1 0M6 6l4 4M10 6l-4 4",
+    "circle-filled": "M8 4a4 4 0 1 0 .01 0",
+    hubot: "M2 5h12v8H2zM8 2v3M5 8v2M11 8v2",
+    check: "M2 8l4 4 8-9",
+    unpin: "M2 2l12 12M7 4l3-3 5 5-3 3M4 7H2l7 7v-3M6 10l-5 5",
+  };
+  function icon(name, color) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    const path = document.createElementNS(ns, "path");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-width", "1.25");
+    svg.setAttribute("fill", name === "circle-filled" ? "currentColor" : "none");
+    if (color) svg.style.color = "var(--vscode-" + color.replaceAll(".", "-") + ")";
+    if (name === "sync~spin") svg.classList.add("spin");
+    path.setAttribute("d", paths[name] || paths.comment);
+    svg.append(path);
+    return svg;
+  }
+  function span(cls, text = "") {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text;
+    return el;
+  }
+  function select() {
+    for (const row of tree.children) {
+      if (row.dataset.thread)
+        row.setAttribute("aria-selected", String(row.dataset.thread === selected));
+    }
+  }
+  function focus(row) {
+    if (!row) return;
+    const old = tree.querySelector('[tabindex="0"]');
+    if (old) old.tabIndex = -1;
+    cursor = row.dataset.key;
+    row.tabIndex = 0;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  }
+  function render() {
+    const hadFocus = tree.contains(document.activeElement);
+    const scroll = document.documentElement.scrollTop;
+    const fragment = document.createDocumentFragment();
+    function add(entry, level, parent) {
+      const { key, label, section, children, thread } = entry;
+      const group = !thread;
+      const expanded = group !== toggled.has(key);
+      const row = document.createElement("div");
+      row.className = group ? "row group" : "row";
+      row.dataset.key = key;
+      if (parent) row.dataset.parent = parent;
+      if (thread) row.dataset.thread = thread;
+      row.dataset.vscodeContext = JSON.stringify({
+        webviewSection: section, shelfKey: key, preventDefaultContextMenuItems: true,
+      });
+      row.setAttribute("role", "treeitem");
+      row.setAttribute("aria-level", level + 1);
+      row.tabIndex = -1;
+      row.title = entry.hint || label;
+      row.style.setProperty("--level", level);
+      const main = span("main");
+      const twist = span("twist");
+      if (children) {
+        row.setAttribute("aria-expanded", expanded);
+        twist.append(icon("arrow"));
+      }
+      const glyph = icon(entry.icon, entry.color);
+      glyph.classList.add("icon");
+      main.append(twist, glyph, span("title", label));
+      if (entry.description) main.append(span("detail", entry.description));
+      const editable = ["plain", "member", "fixed", "fixedMember"].includes(section);
+      row.draggable = editable || section === "group";
+      if (editable) {
+        const actions = span("actions");
+        const pinned = section === "fixed" || section === "fixedMember";
+        for (const [action, title, shape] of [
+          [pinned ? "unpin" : "pin", pinned ? "고정 해제" : "상단 고정", pinned ? "unpin" : "pinned"],
+          ["group", "그룹에 추가 또는 제외", "folder"],
+        ]) {
+          const button = document.createElement("button");
+          button.title = title;
+          button.setAttribute("aria-label", title);
+          button.dataset.action = action;
+          button.append(icon(shape));
+          actions.append(button);
+        }
+        main.append(actions);
+      }
+      row.append(main);
+      if (thread) {
+        const pct = span("value percent", entry.remaining);
+        if (entry.remaining) {
+          pct.title = entry.remaining === "—" ? "컨텍스트 기록 없음" : "컨텍스트 " + entry.remaining + " 남음";
+          pct.setAttribute("aria-label", pct.title);
+        }
+        row.append(pct, span("value time", entry.time));
+      }
+      fragment.append(row);
+      if (children && expanded)
+        for (const child of children) add(child, level + 1, key);
+    }
+    for (const root of roots) add(root, 0);
+    tree.replaceChildren(fragment);
+    select();
+    const current = [...tree.children].find((r) => r.dataset.key === cursor) || tree.firstElementChild;
+    if (current) current.tabIndex = 0;
+    if (hadFocus) current?.focus({ preventScroll: true });
+    document.documentElement.scrollTop = scroll;
+  }
+  function save() {
+    api.setState({ toggled: [...toggled] });
+    render();
+  }
+  function toggle(row) {
+    const key = row.dataset.key;
+    if (toggled.has(key)) toggled.delete(key);
+    else toggled.add(key);
+    save();
+  }
+  tree.addEventListener("click", (e) => {
+    const row = e.target.closest(".row");
+    if (!row) return;
+    focus(row);
+    if (!row.dataset.thread || (row.hasAttribute("aria-expanded") && e.target.closest(".twist")))
+      return toggle(row);
+    const action = e.target.closest("button")?.dataset.action;
+    api.postMessage({ type: action || "open", key: row.dataset.key });
+  });
+  tree.addEventListener("keydown", (e) => {
+    const row = e.target.closest(".row");
+    if (!row || e.target.closest("button")) return;
+    const expanded = row.getAttribute("aria-expanded");
+    switch (e.key) {
+      case "Home": focus(tree.firstElementChild); break;
+      case "End": focus(tree.lastElementChild); break;
+      case "ArrowDown": focus(row.nextElementSibling); break;
+      case "ArrowUp": focus(row.previousElementSibling); break;
+      case "ArrowRight":
+        if (expanded === "false") toggle(row);
+        else if (row.nextElementSibling?.dataset.parent === row.dataset.key)
+          focus(row.nextElementSibling);
+        break;
+      case "ArrowLeft":
+        if (expanded === "true") toggle(row);
+        else focus([...tree.children].find((r) => r.dataset.key === row.dataset.parent));
+        break;
+      case "Enter": case " ": row.click(); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  tree.addEventListener("dragstart", (e) => {
+    const source = e.target.closest(".row");
+    if (!source?.draggable) return e.preventDefault();
+    dragging = source.dataset.key;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", "");
+  });
+  tree.addEventListener("dragover", (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    tree.querySelector(".over")?.classList.remove("over");
+    e.target.closest(".row")?.classList.add("over");
+  });
+  tree.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const target = e.target.closest(".row")?.dataset.key;
+    if (dragging && target) api.postMessage({ type: "drop", key: dragging, target });
+  });
+  tree.addEventListener("dragend", () => {
+    dragging = undefined;
+    tree.querySelector(".over")?.classList.remove("over");
+    if (pending) {
+      pending = false;
+      render();
+    }
+  });
+  window.addEventListener("message", ({ data }) => {
+    if (data.type === "rows") {
+      roots = data.roots;
+      selected = data.selected;
+      document.getElementById("message").textContent = data.message || "";
+      if (dragging) pending = true;
+      else render();
+    } else if (data.type === "select") {
+      selected = data.selected;
+      select();
+    } else if (data.type === "collapse") {
+      toggled.clear();
+      for (const root of roots) toggled.add(root.key);
+      save();
+    }
+  });
+  api.postMessage({ type: "ready" });
+};

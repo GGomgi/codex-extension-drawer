@@ -913,15 +913,30 @@ test("sound is opt-in and only the nonce-bearing webview player can execute", ()
   assert.doesNotMatch(output, /unsafe-eval/);
 });
 
-test("long titles follow context used and time, respecting display settings", () => {
-  const title = "긴 한글 대화 제목 ".repeat(15);
-  const label = presentation.conversationLabel;
-  assert.equal(label(title, 57, "7시간", false), "57% · 7시간 " + title);
-  assert.equal(label(title, 0, "2분 25초", true), "0% 사용 · 2분25초 " + title);
-  assert.equal(label(title, 100, "", false), "100% " + title);
-  assert.equal(label(title, null, "방금", false), "— · 방금 " + title);
-  assert.equal(label(title, undefined, "7시간", false), "7시간 " + title);
-  assert.equal(label(title, undefined, "", false), title);
+test("context remainder matches the status bar with missing data and both endpoints", () => {
+  for (const [used, label] of [[0, "100%"], [57, "43%"], [100, "0%"], [null, "—"], [undefined, "—"]])
+    assert.equal(presentation.remainingPercent(used), label);
+});
+
+test("drawer keeps labels separate from measurements and excludes private fields", () => {
+  const { snapshot, html } = require("./listView");
+  const row = { id: a, name: "<script>invalid()</script>", file: "/hidden", body: "private" };
+  const { roots, lookup } = snapshot({
+    getChildren: () => [row],
+    getTreeItem: (r) => ({
+      id: "recent/" + r.id, label: r.name, remaining: "43%", time: "7시간",
+      iconPath: { id: "comment" },
+    }),
+  });
+  assert.equal(lookup.get("recent/" + a), row);
+  assert.equal(roots[0].label, row.name);
+  assert.equal(roots[0].remaining, "43%");
+  assert.equal(roots[0].time, "7시간");
+  assert.doesNotMatch(JSON.stringify(roots), /hidden|private/);
+  const page = html();
+  assert.doesNotMatch(page, /innerHTML|invalid\(\)|unsafe-eval/);
+  assert.ok(page.includes('script-src \'nonce-'));
+  assert.equal(page.match(/<script/g).length, 1);
 });
 
 test("status uses context remaining and weekly remaining, including zero and missing data", () => {

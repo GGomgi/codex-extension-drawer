@@ -12,7 +12,10 @@ exports.run = async () => {
   assert.equal(row.context?.percent, 50);
   const longTitle = "대화 제목이 길어져도 첫 부분 확인 ".repeat(8);
   const longItem = api.provider.getTreeItem({ ...row, name: longTitle });
-  assert.match(longItem.label, /^50% · (방금|[0-9]+(분|시간|일)) 대화 제목/);
+  assert.equal(longItem.label, longTitle);
+  assert.equal(longItem.remaining, "50%");
+  assert.ok(longItem.time);
+  const menu = await measure(api, row);
   assert.ok(longItem.tooltip.includes(longTitle));
   assert.equal(row.name, "테스트 질문");
   const children = api.provider.getChildren({ ...row, parent: "recent" });
@@ -45,7 +48,7 @@ exports.run = async () => {
   assert.equal(jobs.id, "running");
   const shortcutJob = api.provider.getChildren(jobs)[0];
   assert.equal(shortcutJob.id, row.id);
-  assert.match(api.provider.getTreeItem(shortcutJob).label, /^50% · (방금|[0-9]+초)/);
+  assert.match(api.provider.getTreeItem(shortcutJob).time, /^(방금|[0-9]+초)/);
   assert.ok(
     api
       .roots()
@@ -102,19 +105,15 @@ exports.run = async () => {
   await v.commands.executeCommand("shelfKR.usage.focus");
   await v.commands.executeCommand("shelfKR.usageRefresh");
   console.log("SHELF_USAGE_OK");
-  await v.commands.executeCommand("shelfKR.pin", row);
+  await v.commands.executeCommand("shelfKR.pin", menu);
   assert.equal(api.roots().find((s) => s.id === "pins").items[0].id, row.id);
-  const transfer = new v.DataTransfer();
-  api.dragAndDropController.handleDrag([{ ...row, parent: "pins" }], transfer);
-  await api.dragAndDropController.handleDrop(
-    api.roots().find((s) => s.id === "recent"),
-    transfer,
-    { isCancellationRequested: false },
-  );
+  await api.listView.webview.postMessage({ type: "testDrop", key: "pins/" + row.id });
+  await until(() => !api.roots().find((s) => s.id === "pins").items.length);
   assert.equal(api.roots().find((s) => s.id === "pins").items.length, 0);
   console.log("SHELF_DROP_OK");
   assert.equal(api.roots().find((s) => s.id === "recent").items.length, 27);
-  await v.commands.executeCommand("shelfKR.open", row);
+  await api.listView.webview.postMessage({ type: "testOpen", key: "recent/" + row.id });
+  await until(() => v.window.tabGroups.activeTabGroup.activeTab?.input?.viewType === "chatgpt.conversationEditor");
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const input = v.window.tabGroups.activeTabGroup.activeTab.input;
   console.log("SHELF_EDITOR", input.viewType, input.uri?.toString());
@@ -128,14 +127,15 @@ exports.run = async () => {
   await api.refresh();
   assert.equal(api.statusText(), "컨텍스트 61% 남음");
   const refreshed = api.list().find((x) => x.id === row.id);
-  assert.match(api.provider.getTreeItem(refreshed).label, /^39% · /);
+  assert.equal(api.provider.getTreeItem(refreshed).label, row.name);
+  assert.equal(api.provider.getTreeItem(refreshed).remaining, "61%");
   const config = v.workspace.getConfiguration("shelfKR");
   const previous = config.inspect("contextUsage").globalValue;
   try {
     await config.update("contextUsage", false, v.ConfigurationTarget.Global);
     await api.refresh();
     assert.doesNotMatch(api.statusText(), /컨텍스트/);
-    assert.doesNotMatch(api.provider.getTreeItem(refreshed).label, /39%/);
+    assert.equal(api.provider.getTreeItem(refreshed).remaining, "");
   } finally {
     await config.update("contextUsage", previous, v.ConfigurationTarget.Global);
   }
@@ -147,3 +147,101 @@ exports.run = async () => {
   console.log("SHELF_REMAINING_OK");
   console.log("SHELF_OK");
 };
+
+// Run inside the real VS Code webview, with a synthetic session only.
+function probe(api) {
+  const tree = document.getElementById("tree");
+  window.addEventListener("message", ({ data }) => {
+    if (!["measure", "testDrop", "testOpen"].includes(data.type)) return;
+    try {
+      const row = [...tree.children].find((r) => r.dataset.key === data.key);
+      if (!row) throw Error("missing " + data.key);
+      if (data.type === "testOpen") {
+        row.querySelector(".title").click();
+        return;
+      }
+      if (data.type === "testDrop") {
+        const recent = tree.querySelector('[data-key="recent"]');
+        const dataTransfer = new DataTransfer();
+        for (const [target, type] of [[row, "dragstart"], [recent, "dragover"], [recent, "drop"], [row, "dragend"]])
+          target.dispatchEvent(new DragEvent(type, { bubbles: true, dataTransfer }));
+        return;
+      }
+      const sample = tree.cloneNode(false);
+      sample.style.cssText = "position:fixed;top:0;left:0;visibility:hidden";
+      document.body.append(sample);
+      const clone = row.cloneNode(true);
+      sample.append(clone);
+      const title = clone.querySelector(".title");
+      const percent = clone.querySelector(".percent");
+      const time = clone.querySelector(".time");
+      const original = [title.textContent, percent.textContent, time.textContent];
+      title.textContent = "아주 긴 제목 테스트 ".repeat(20);
+      percent.textContent = "100%";
+      time.textContent = "23시간59분";
+      const short = row.cloneNode(true);
+      short.querySelector(".title").textContent = "짧은 대화";
+      short.querySelector(".percent").textContent = "9%";
+      short.querySelector(".time").textContent = "2일";
+      sample.append(short);
+      const sizes = [420, 270, 210, 186, 160, 130].map((width) => {
+        sample.style.width = width + "px";
+        const [t, p, h] = [title, percent, time].map((x) => x.getBoundingClientRect());
+        return {
+          width, title: t.width, pct: p.width, time: h.width,
+          aligned: p.right === short.querySelector(".percent").getBoundingClientRect().right
+            && h.right === short.querySelector(".time").getBoundingClientRect().right,
+          twoLines: t.bottom <= p.top,
+          clipped: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === "ellipsis",
+          order: (t.right <= p.left || t.bottom <= p.top) && p.right <= h.left && h.right <= width + 0.5,
+          fits: percent.scrollWidth <= percent.clientWidth && time.scrollWidth <= time.clientWidth,
+        };
+      });
+      sample.remove();
+      api.postMessage({ type: "measurements", original, sizes, menu: JSON.parse(row.dataset.vscodeContext) });
+    } catch (error) {
+      api.postMessage({ type: "measurements", error: error.message });
+    }
+  });
+}
+async function until(check) {
+  for (let i = 0; i < 200; i++) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw Error("목록 응답 시간 초과");
+}
+async function measure(api, row) {
+  await until(() => api.listView.webview);
+  const web = api.listView.webview;
+  let mounted = false, report;
+  const listener = web.onDidReceiveMessage((data) => {
+    if (data.type === "ready") mounted = true;
+    if (data.type === "measurements") report = data;
+  });
+  try {
+    web.html = require("./listView").html().replace(
+      "const api = acquireVsCodeApi();",
+      () => "const api = acquireVsCodeApi();(" + probe.toString() + ")(api);",
+    );
+    await until(() => mounted);
+    const key = "recent/" + row.id;
+    await web.postMessage({ type: "measure", key });
+    await until(() => report);
+    assert.ifError(report.error);
+    assert.equal(report.menu.shelfKey, key);
+    assert.equal(report.original[0], row.name);
+    assert.equal(report.original[1], "50%");
+    assert.ok(report.original[2]);
+    console.log("SHELF_LAYOUT", JSON.stringify(report.sizes));
+    for (const size of report.sizes) {
+      assert.ok(size.clipped && size.order && size.fits && size.aligned);
+      assert.equal(size.twoLines, size.width <= 185);
+      assert.ok(size.pct > 10 && size.time > 10);
+    }
+    assert.ok(report.sizes[0].title > report.sizes[2].title);
+    return report.menu;
+  } finally {
+    listener.dispose();
+  }
+}

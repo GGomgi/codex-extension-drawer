@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -156,6 +156,12 @@
         "title": "완료 알림음 켜기 / 끄기",
         "category": "Codex 확장서랍",
         "icon": "$(unmute)"
+      },
+      {
+        "command": "shelfKR.collapse",
+        "title": "모두 접기",
+        "icon": "$(collapse-all)",
+        "category": "Codex 확장서랍"
       }
     ],
     "viewsContainers": {
@@ -173,7 +179,8 @@
           "id": "shelfKR.list",
           "name": "대화",
           "visibility": "visible",
-          "initialSize": 3
+          "initialSize": 3,
+          "type": "webview"
         },
         {
           "type": "webview",
@@ -260,6 +267,11 @@
           "command": "shelfKR.toggleSound",
           "when": "view == shelfKR.list",
           "group": "1_options@3"
+        },
+        {
+          "command": "shelfKR.collapse",
+          "when": "view == shelfKR.list",
+          "group": "navigation@4"
         }
       ],
       "commandPalette": [
@@ -300,140 +312,100 @@
           "when": "false"
         }
       ],
-      "view/item/context": [
+      "webview/context": [
         {
           "command": "shelfKR.pin",
-          "when": "view == shelfKR.list && viewItem == plain",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.pin",
-          "when": "view == shelfKR.list && viewItem == plain",
+          "when": "webviewId == shelfKR.list && webviewSection == plain",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.pin",
-          "when": "view == shelfKR.list && viewItem == member",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.pin",
-          "when": "view == shelfKR.list && viewItem == member",
+          "when": "webviewId == shelfKR.list && webviewSection == member",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.unpin",
-          "when": "view == shelfKR.list && viewItem == fixed",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.unpin",
-          "when": "view == shelfKR.list && viewItem == fixed",
+          "when": "webviewId == shelfKR.list && webviewSection == fixed",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.unpin",
-          "when": "view == shelfKR.list && viewItem == fixedMember",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.unpin",
-          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "when": "webviewId == shelfKR.list && webviewSection == fixedMember",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == plain",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == plain",
+          "when": "webviewId == shelfKR.list && webviewSection == plain",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == member",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == member",
+          "when": "webviewId == shelfKR.list && webviewSection == member",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == fixed",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == fixed",
+          "when": "webviewId == shelfKR.list && webviewSection == fixed",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == fixedMember",
-          "group": "inline"
-        },
-        {
-          "command": "shelfKR.group",
-          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "when": "webviewId == shelfKR.list && webviewSection == fixedMember",
           "group": "1_manage"
         },
         {
           "command": "shelfKR.up",
-          "when": "view == shelfKR.list && viewItem == group",
+          "when": "webviewId == shelfKR.list && webviewSection == group",
           "group": "2_order"
         },
         {
           "command": "shelfKR.up",
-          "when": "view == shelfKR.list && viewItem == member",
+          "when": "webviewId == shelfKR.list && webviewSection == member",
           "group": "2_order"
         },
         {
           "command": "shelfKR.up",
-          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "when": "webviewId == shelfKR.list && webviewSection == fixedMember",
           "group": "2_order"
         },
         {
           "command": "shelfKR.up",
-          "when": "view == shelfKR.list && viewItem == fixed",
+          "when": "webviewId == shelfKR.list && webviewSection == fixed",
           "group": "2_order"
         },
         {
           "command": "shelfKR.down",
-          "when": "view == shelfKR.list && viewItem == group",
+          "when": "webviewId == shelfKR.list && webviewSection == group",
           "group": "2_order"
         },
         {
           "command": "shelfKR.down",
-          "when": "view == shelfKR.list && viewItem == member",
+          "when": "webviewId == shelfKR.list && webviewSection == member",
           "group": "2_order"
         },
         {
           "command": "shelfKR.down",
-          "when": "view == shelfKR.list && viewItem == fixedMember",
+          "when": "webviewId == shelfKR.list && webviewSection == fixedMember",
           "group": "2_order"
         },
         {
           "command": "shelfKR.down",
-          "when": "view == shelfKR.list && viewItem == fixed",
+          "when": "webviewId == shelfKR.list && webviewSection == fixed",
           "group": "2_order"
         },
         {
           "command": "shelfKR.rename",
-          "when": "view == shelfKR.list && viewItem == group",
+          "when": "webviewId == shelfKR.list && webviewSection == group",
           "group": "2_order"
         },
         {
           "command": "shelfKR.color",
-          "when": "view == shelfKR.list && viewItem == group",
+          "when": "webviewId == shelfKR.list && webviewSection == group",
           "group": "2_order"
         },
         {
           "command": "shelfKR.remove",
-          "when": "view == shelfKR.list && viewItem == group",
+          "when": "webviewId == shelfKR.list && webviewSection == group",
           "group": "2_order"
         }
       ]
@@ -468,7 +440,7 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "목록에 컨텍스트 사용률을, 하단 상태 표시줄에 현재 대화의 남은 비율을 표시합니다."
+          "description": "대화 목록과 하단 상태 표시줄에 남은 컨텍스트 비율을 표시합니다."
         },
         "shelfKR.showAgents": {
           "type": "boolean",
