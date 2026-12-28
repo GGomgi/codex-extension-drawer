@@ -20,6 +20,7 @@ exports.run = async () => {
   assert.equal(longItem.remaining, "50%");
   assert.ok(longItem.time);
   const menu = await measure(api, row);
+  await checkPinSort(api);
   assert.ok(longItem.tooltip.includes(longTitle));
   assert.equal(row.name, "테스트 질문");
   const children = api.provider.getChildren({ ...row, parent: "recent" });
@@ -184,6 +185,30 @@ exports.run = async () => {
 function probe(api) {
   const tree = document.getElementById("tree");
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "chooseSort") {
+      const button = tree.querySelector(".pin-sort");
+      const menu = document.querySelector("#sort-menu");
+      const sample = tree.cloneNode(false);
+      sample.style.cssText = "position:fixed;top:0;left:0;visibility:hidden";
+      sample.append(button.closest(".row").cloneNode(true));
+      document.body.append(sample);
+      const widths = [340, 160].map((width) => {
+        sample.style.width = width + "px";
+        const trigger = sample.querySelector(".pin-sort");
+        return [trigger.querySelector("span").offsetWidth > 0, trigger.querySelector("svg").getBoundingClientRect().width > 0];
+      });
+      sample.remove();
+      button.click();
+      requestAnimationFrame(() => {
+        const choice = menu.querySelector('[value="' + data.mode + '"]');
+        const checked = menu.querySelector('[aria-checked=true]')?.value;
+        const open = menu.matches(":popover-open");
+        const ctx = JSON.parse(tree.querySelector('[data-parent="pins"]').dataset.vscodeContext);
+        choice.click();
+        api.postMessage({ type: "sortReport", open, checked, widths, auto: ctx.shelfAutoPins });
+      });
+      return;
+    }
     if (data.type === "spinners") {
       const spins = [...tree.querySelectorAll("[data-thread] .spin")].map((icon) => ({
         key: icon.closest(".row").dataset.key,
@@ -284,6 +309,48 @@ async function measure(api, row) {
     return report.menu;
   } finally {
     listener.dispose();
+  }
+}
+
+async function checkPinSort(api) {
+  const web = api.listView.webview;
+  const pins = () => api.roots().find((s) => s.kind === "pins");
+  const ids = () => pins().items.map((r) => r.id);
+  // The fixture files can all be indexed in the same second.
+  const [oldest, newest] = api.list();
+  oldest.updated = newest.updated - 60;
+  let report;
+  const listener = web.onDidReceiveMessage((data) => {
+    if (data.type === "sortReport") report = data;
+  });
+  async function choose(mode) {
+    const previous = pins().pinSort;
+    report = undefined;
+    await web.postMessage({ type: "chooseSort", mode });
+    await until(() => report && pins().pinSort === mode);
+    assert.ok(report.open);
+    assert.equal(report.checked, previous);
+    assert.equal(report.auto, previous === "activity");
+    assert.deepEqual(report.widths, [[true, true], [false, true]]);
+  }
+  try {
+    await v.commands.executeCommand("shelfKR.pin", oldest);
+    await v.commands.executeCommand("shelfKR.pin", newest);
+    assert.deepEqual(ids(), [oldest.id, newest.id]);
+    await choose("activity");
+    assert.deepEqual(ids(), [newest.id, oldest.id]);
+    oldest.updated = newest.updated + 60;
+    api.listView.update();
+    assert.deepEqual(ids(), [oldest.id, newest.id]);
+    await v.commands.executeCommand("shelfKR.down", { ...oldest, parent: "pins" });
+    await api.refresh();
+    await choose("manual");
+    assert.deepEqual(ids(), [oldest.id, newest.id]);
+    console.log("SHELF_PIN_SORT_OK");
+  } finally {
+    listener.dispose();
+    await v.commands.executeCommand("shelfKR.unpin", oldest);
+    await v.commands.executeCommand("shelfKR.unpin", newest);
   }
 }
 

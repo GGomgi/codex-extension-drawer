@@ -378,6 +378,12 @@ function activate(ctx) {
   }
   const view = require("./listView").register(ctx, v, provider, {
     moveRow,
+    async setPinSort(mode) {
+      if (mode === state.pinSort) return;
+      state.pinSort = mode;
+      await ctx.workspaceState.update("layout2", state);
+      view.update();
+    },
     selectedId,
     onVisibility(visible) {
       describe();
@@ -651,6 +657,7 @@ function activate(ctx) {
       const list = group
         ? state.groups
         : state.groups.find((g) => g.id === r.parent)?.ids || state.pins;
+      if (list === state.pins && state.pinSort === "activity") return;
       move(list, group || r.id, id === "up" ? -1 : 1);
     }
     await ctx.workspaceState.update("layout2", state);

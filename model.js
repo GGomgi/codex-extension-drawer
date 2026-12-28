@@ -2,13 +2,18 @@ function sections(rows, state) {
   const map = new Map(rows.map((t) => [t.id, t]));
   const resolve = (ids) => ids.map((id) => map.get(id)).filter(Boolean);
   const pinned = new Set(state.pins);
+  const pinSort = state.pinSort === "activity" ? "activity" : "manual";
+  const items = resolve(state.pins);
+  // Sort only the display copy. Equal timestamps retain manual order.
+  if (pinSort === "activity")
+    items.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
   return [
     ...state.groups.map((g) => ({
       ...g,
       kind: "group",
       items: resolve(g.ids),
     })),
-    { id: "pins", name: "고정 대화", kind: "pins", items: resolve(state.pins) },
+    { id: "pins", name: "고정 대화", kind: "pins", pinSort, items },
     {
       id: "recent",
       name: "최근 대화",
@@ -58,6 +63,11 @@ function drop(state, source, target) {
   const ids = list(dest);
   if (!ids || (!target.kind && (id === target.id || !ids.includes(target.id))))
     return false;
+  if (dest === "pins" && state.pinSort === "activity") {
+    if (ids.includes(id)) return false;
+    ids.push(id);
+    return true;
+  }
   if (old && old !== ids && dest !== "pins" && source.parent !== "pins")
     old.splice(old.indexOf(id), 1);
   if (ids.includes(id)) ids.splice(ids.indexOf(id), 1);

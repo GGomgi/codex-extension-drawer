@@ -61,6 +61,43 @@ test("pinned order independent of recency, groups act as shortcuts", () => {
   );
   assert.deepEqual(toggle(pins, c), [a]);
 });
+test("pinned activity sort follows updates and leaves the saved order and other sections intact", () => {
+  const rows = [
+    { id: "x", updated: 6 }, { id: b, updated: 5 }, { id: c, updated: 5 },
+    { id: a, updated: 1 }, { id: "y", updated: 0 },
+  ];
+  const state = { groups: [{ id: "group", ids: [a, b] }], pins: [a, "hidden", c, b] };
+  const lists = (s) => sections(rows, s).map((g) => g.items.map((r) => r.id));
+  const manual = [[a, b], [a, c, b], ["x", "y"]];
+  assert.equal(sections(rows, state)[1].pinSort, "manual");
+  assert.deepEqual(lists(state), manual);
+  state.pinSort = "activity";
+  const restored = JSON.parse(JSON.stringify(state));
+  assert.deepEqual(lists(restored), [[a, b], [c, b, a], ["x", "y"]]);
+  rows[3].updated = 8;
+  assert.deepEqual(lists(restored)[1], [a, c, b]);
+  rows[2].updated = 12;
+  assert.deepEqual(lists(restored)[1], [c, a, b]);
+  restored.pinSort = "manual";
+  assert.deepEqual(lists(restored), manual);
+  assert.deepEqual(restored.pins, [a, "hidden", c, b]);
+});
+test("activity sort guards manual positions while allowing new pins, unpinning and group moves", () => {
+  const { drop } = require("./model");
+  const group = { id: "g", ids: [a, b, c] };
+  const state = { groups: [group], pins: [a, b], pinSort: "activity" };
+  const first = { id: a, parent: "pins" };
+  const second = { id: b, parent: "pins" };
+  assert.equal(drop(state, second, first), false);
+  assert.equal(drop(state, first, { id: "pins", kind: "pins" }), false);
+  assert.equal(drop(state, { id: b, parent: "g" }, first), false);
+  assert.ok(drop(state, { id: c, parent: "recent" }, first));
+  assert.deepEqual(state.pins, [a, b, c]);
+  assert.ok(drop(state, { id: c, parent: "g" }, { id: a, parent: "g" }));
+  assert.deepEqual(group.ids, [c, a, b]);
+  assert.ok(drop(state, first, { id: "recent", kind: "recent" }));
+  assert.deepEqual(state.pins, [b, c]);
+});
 const { select, download, register } = require("./updates");
 const bytes = Buffer.from("example");
 const asset = {

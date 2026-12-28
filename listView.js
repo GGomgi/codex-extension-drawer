@@ -19,6 +19,7 @@ function snapshot(provider) {
       hint: item.tooltip,
       description: item.description,
     };
+    if (row.kind === "pins") entry.pinSort = row.pinSort;
     if (!row.kind) {
       entry.thread = row.id;
       entry.remaining = item.remaining;
@@ -69,6 +70,14 @@ svg{width:16px;height:16px;flex:none;display:block}
 }
 button{display:grid;place-items:center;color:inherit;background:none;border:0;padding:2px;cursor:pointer;border-radius:3px}
 button:hover{background:var(--vscode-toolbar-hoverBackground)}
+button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+.pin-sort{display:flex;gap:4px;flex:none;margin-left:auto;padding:2px 4px;color:var(--vscode-descriptionForeground);font:inherit;font-size:.9em}
+.pin-sort:hover,.pin-sort:focus-visible,.row:focus .pin-sort{color:inherit}
+#sort-menu{position:fixed;inset:auto;margin:0;padding:4px;max-width:100vw;max-height:100vh;border:1px solid var(--vscode-menu-border,var(--vscode-contrastBorder,transparent));border-radius:5px;box-shadow:0 2px 8px var(--vscode-widget-shadow);background:var(--vscode-menu-background,var(--vscode-editorWidget-background));color:var(--vscode-menu-foreground,var(--vscode-foreground))}
+#sort-menu button{display:flex;width:100%;gap:5px;padding:5px 8px;font:inherit;white-space:nowrap}
+#sort-menu button:hover,#sort-menu button:focus-visible{background:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground));color:var(--vscode-menu-selectionForeground,var(--vscode-list-activeSelectionForeground))}
+#sort-menu [aria-checked=false] svg{visibility:hidden}
+@container (max-width:230px){.pin-sort span{display:none}}
 @container (max-width:255px){
  .main{padding-left:calc(1px + min(var(--level),2) * 5px)}
  .icon{margin-right:3px}
@@ -86,10 +95,14 @@ button:hover{background:var(--vscode-toolbar-hoverBackground)}
 }
 </style></head><body><div id="message" role="status"></div>
 <div id="tree" role="tree" aria-label="대화 목록"></div>
+<div id="sort-menu" popover="auto" role="menu" aria-label="고정 대화 정렬">
+  <button role="menuitemradio" value="manual">사용자 지정순</button>
+  <button role="menuitemradio" value="activity">최근 활동순</button>
+</div>
 <script nonce="${nonce}">(${listClient.toString()})();</script></body></html>`;
 }
 
-function register(ctx, v, provider, { moveRow, selectedId, onVisibility }) {
+function register(ctx, v, provider, { moveRow, setPinSort, selectedId, onVisibility }) {
   let view, description, message, ready = false, lookup = new Map();
   function send(data) {
     if (ready && view?.visible) void view.webview.postMessage(data);
@@ -108,7 +121,10 @@ function register(ctx, v, provider, { moveRow, selectedId, onVisibility }) {
     }
     const row = lookup.get(data?.key);
     if (!row) return;
-    if (data.type === "drop") {
+    if (data.type === "pinSort" && row.kind === "pins" &&
+        ["manual", "activity"].includes(data.mode)) {
+      await setPinSort(data.mode);
+    } else if (data.type === "drop") {
       const target = lookup.get(data.target);
       if (target) await moveRow(row, target);
     } else if (data.type === "open" && !row.kind) {

@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "engines": {
     "vscode": "^1.96.2"
   },
@@ -392,7 +392,7 @@
         },
         {
           "command": "shelfKR.up",
-          "when": "webviewId == shelfKR.list && webviewSection == fixed",
+          "when": "webviewId == shelfKR.list && webviewSection == fixed && !shelfAutoPins",
           "group": "2_order"
         },
         {
@@ -412,7 +412,7 @@
         },
         {
           "command": "shelfKR.down",
-          "when": "webviewId == shelfKR.list && webviewSection == fixed",
+          "when": "webviewId == shelfKR.list && webviewSection == fixed && !shelfAutoPins",
           "group": "2_order"
         },
         {
