@@ -19,7 +19,9 @@ function snapshot(provider) {
       hint: item.tooltip,
       description: item.description,
     };
-    if (row.kind === "pins") entry.pinSort = row.pinSort;
+    if (row.kind === "groups") entry.collapsed = row.collapsed;
+    if (row.kind === "pins" || row.kind === "group" || row.kind === "recent")
+      entry.mode = row.mode;
     if (!row.kind) {
       entry.thread = row.id;
       entry.remaining = item.remaining;
@@ -50,6 +52,7 @@ body{padding:0;margin:0;color:var(--vscode-foreground);font:var(--vscode-font-si
 .row.over{box-shadow:inset 0 2px var(--vscode-focusBorder)}
 .main{display:flex;align-items:center;min-width:0;overflow:hidden;padding-left:calc(4px + min(var(--level),4) * 11px)}
 .group .main{grid-column:1/-1;padding-right:8px}
+.group .detail{flex:none}
 .title{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .detail{font-size:.93em;opacity:.78;overflow:hidden;text-overflow:ellipsis;margin-left:6px}
 .title,.detail{unicode-bidi:isolate}
@@ -71,13 +74,14 @@ svg{width:16px;height:16px;flex:none;display:block}
 button{display:grid;place-items:center;color:inherit;background:none;border:0;padding:2px;cursor:pointer;border-radius:3px}
 button:hover{background:var(--vscode-toolbar-hoverBackground)}
 button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
-.pin-sort{display:flex;gap:4px;flex:none;margin-left:auto;padding:2px 4px;color:var(--vscode-descriptionForeground);font:inherit;font-size:.9em}
-.pin-sort:hover,.pin-sort:focus-visible,.row:focus .pin-sort{color:inherit}
+.section-menu{display:flex;gap:4px;flex:none;margin-left:auto;padding:2px 4px;color:var(--vscode-descriptionForeground);font:inherit;font-size:.9em}
+.section-menu:hover,.section-menu:focus-visible,.row:focus .section-menu{color:inherit}
+.section-menu.filtered{color:var(--vscode-textLink-foreground)}
 #sort-menu{position:fixed;inset:auto;margin:0;padding:4px;max-width:100vw;max-height:100vh;border:1px solid var(--vscode-menu-border,var(--vscode-contrastBorder,transparent));border-radius:5px;box-shadow:0 2px 8px var(--vscode-widget-shadow);background:var(--vscode-menu-background,var(--vscode-editorWidget-background));color:var(--vscode-menu-foreground,var(--vscode-foreground))}
-#sort-menu button{display:flex;width:100%;gap:5px;padding:5px 8px;font:inherit;white-space:nowrap}
+#sort-menu button{display:flex;width:100%;gap:5px;padding:5px 8px;font:inherit;text-align:left;word-break:keep-all}
 #sort-menu button:hover,#sort-menu button:focus-visible{background:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground));color:var(--vscode-menu-selectionForeground,var(--vscode-list-activeSelectionForeground))}
 #sort-menu [aria-checked=false] svg{visibility:hidden}
-@container (max-width:230px){.pin-sort span{display:none}}
+@container (max-width:230px){.section-menu span{display:none}}
 @container (max-width:255px){
  .main{padding-left:calc(1px + min(var(--level),2) * 5px)}
  .icon{margin-right:3px}
@@ -95,14 +99,14 @@ button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:
 }
 </style></head><body><div id="message" role="status"></div>
 <div id="tree" role="tree" aria-label="대화 목록"></div>
-<div id="sort-menu" popover="auto" role="menu" aria-label="고정 대화 정렬">
-  <button role="menuitemradio" value="manual">사용자 지정순</button>
-  <button role="menuitemradio" value="activity">최근 활동순</button>
+<div id="sort-menu" popover="auto" role="menu" aria-label="대화 목록 옵션">
+  <button role="menuitemradio"></button>
+  <button role="menuitemradio"></button>
 </div>
 <script nonce="${nonce}">(${listClient.toString()})();</script></body></html>`;
 }
 
-function register(ctx, v, provider, { moveRow, setPinSort, selectedId, onVisibility }) {
+function register(ctx, v, provider, { moveRow, setSectionMode, setGroupsCollapsed, selectedId, onVisibility }) {
   let view, description, message, ready = false, lookup = new Map();
   function send(data) {
     if (ready && view?.visible) void view.webview.postMessage(data);
@@ -121,9 +125,13 @@ function register(ctx, v, provider, { moveRow, setPinSort, selectedId, onVisibil
     }
     const row = lookup.get(data?.key);
     if (!row) return;
-    if (data.type === "pinSort" && row.kind === "pins" &&
-        ["manual", "activity"].includes(data.mode)) {
-      await setPinSort(data.mode);
+    if (data.type === "sectionMode") {
+      if ((row.kind === "recent" && ["show", "hide"].includes(data.mode)) ||
+          (["pins", "group"].includes(row.kind) && ["manual", "activity"].includes(data.mode)))
+        await setSectionMode(row, data.mode);
+    } else if (data.type === "groupsCollapsed" && row.kind === "groups" &&
+               typeof data.collapsed === "boolean") {
+      await setGroupsCollapsed(data.collapsed);
     } else if (data.type === "drop") {
       const target = lookup.get(data.target);
       if (target) await moveRow(row, target);

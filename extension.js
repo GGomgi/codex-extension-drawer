@@ -221,7 +221,8 @@ function activate(ctx) {
   const provider = {
     getChildren(parent) {
       if (!parent)
-        return roots().filter((x) => x.kind === "group" || x.items.length);
+        return roots().filter((x) => x.items.length || x.kind === "recent");
+      if (parent.kind === "groups") return parent.items;
       if (!parent.kind)
         return (agents.get(parent.id) || []).map((t) => ({
           ...t,
@@ -243,7 +244,8 @@ function activate(ctx) {
             attention: "bell",
             running: "sync~spin",
             group: "folder",
-            pins: "pinned",
+            groups: "folder-library",
+            pins: "star-full",
             recent: "history",
           }[r.kind],
           r.color ? new v.ThemeColor("charts." + r.color) : undefined,
@@ -259,7 +261,7 @@ function activate(ctx) {
           : pinned
             ? "fixed"
             : "plain";
-        item.iconPath = new v.ThemeIcon(pinned ? "pinned" : "comment");
+        item.iconPath = new v.ThemeIcon(pinned ? "star-full" : "comment");
         item.tooltip = [
           r.name,
           r.cwd,
@@ -378,11 +380,20 @@ function activate(ctx) {
   }
   const view = require("./listView").register(ctx, v, provider, {
     moveRow,
-    async setPinSort(mode) {
-      if (mode === state.pinSort) return;
-      state.pinSort = mode;
+    async setSectionMode(row, mode) {
+      if (row.kind === "recent") state.hideGrouped = mode === "hide";
+      else if (row.kind === "pins") state.pinSort = mode;
+      else if (row.kind === "group") {
+        const group = state.groups.find((g) => g.id === row.id);
+        if (!group) return;
+        group.sortMode = mode;
+      }
       await ctx.workspaceState.update("layout2", state);
       view.update();
+    },
+    async setGroupsCollapsed(collapsed) {
+      state.groupsCollapsed = collapsed;
+      await ctx.workspaceState.update("layout2", state);
     },
     selectedId,
     onVisibility(visible) {
@@ -540,7 +551,10 @@ function activate(ctx) {
     )?.trim();
     if (!name) return;
     if (group) group.name = name;
-    else state.groups.push({ id: randomUUID(), name, ids: [] });
+    else {
+      state.groups.push({ id: randomUUID(), name, ids: [] });
+      state.groupsCollapsed = false;
+    }
     return group || state.groups.at(-1);
   }
   async function handle(id, r) {
@@ -654,10 +668,10 @@ function activate(ctx) {
       if (dest) dest.ids = toggle(dest.ids, r.id);
     }
     if (id === "up" || id === "down") {
-      const list = group
-        ? state.groups
-        : state.groups.find((g) => g.id === r.parent)?.ids || state.pins;
-      if (list === state.pins && state.pinSort === "activity") return;
+      const parent = state.groups.find((g) => g.id === r.parent);
+      const list = group ? state.groups : parent?.ids || (r.parent === "pins" ? state.pins : null);
+      if (!list || parent?.sortMode === "activity" ||
+          (list === state.pins && state.pinSort === "activity")) return;
       move(list, group || r.id, id === "up" ? -1 : 1);
     }
     await ctx.workspaceState.update("layout2", state);
@@ -715,6 +729,7 @@ function activate(ctx) {
     return {
       refresh: refreshLatest,
       list: () => rows,
+      layout: state,
       statusText: () => bottom.text,
       roots,
       provider,

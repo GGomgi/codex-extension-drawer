@@ -1,24 +1,34 @@
 function sections(rows, state) {
   const map = new Map(rows.map((t) => [t.id, t]));
-  const resolve = (ids) => ids.map((id) => map.get(id)).filter(Boolean);
-  const pinned = new Set(state.pins);
-  const pinSort = state.pinSort === "activity" ? "activity" : "manual";
-  const items = resolve(state.pins);
-  // Sort only the display copy. Equal timestamps retain manual order.
-  if (pinSort === "activity")
-    items.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+  function ordered(ids, mode) {
+    const items = ids.map((id) => map.get(id)).filter(Boolean);
+    // Only sort the display copy. Equal timestamps retain manual order.
+    if (mode === "activity")
+      items.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+    return { items, mode: mode === "activity" ? "activity" : "manual" };
+  }
+  const excluded = new Set(state.pins);
+  if (state.hideGrouped)
+    for (const group of state.groups)
+      for (const id of group.ids) excluded.add(id);
   return [
-    ...state.groups.map((g) => ({
-      ...g,
-      kind: "group",
-      items: resolve(g.ids),
-    })),
-    { id: "pins", name: "고정 대화", kind: "pins", pinSort, items },
+    { id: "pins", name: "즐겨찾기", kind: "pins", ...ordered(state.pins, state.pinSort) },
+    {
+      id: "groups",
+      name: "그룹",
+      kind: "groups",
+      collapsed: !!state.groupsCollapsed,
+      items: state.groups.map((g) => ({
+        id: g.id, name: g.name, color: g.color, kind: "group",
+        ...ordered(g.ids, g.sortMode),
+      })),
+    },
     {
       id: "recent",
       name: "최근 대화",
       kind: "recent",
-      items: rows.filter((t) => !pinned.has(t.id)),
+      mode: state.hideGrouped ? "hide" : "show",
+      items: rows.filter((t) => !excluded.has(t.id)),
     },
   ];
 }
@@ -42,7 +52,7 @@ function drop(state, source, target) {
     const to =
       target.kind === "group"
         ? groups.findIndex((g) => g.id === target.id)
-        : groups.length;
+        : target.kind === "recent" ? groups.length : -1;
     if (to < 0) return false;
     const [group] = groups.splice(from, 1);
     groups.splice(to > from ? to - 1 : to, 0, group);
@@ -63,15 +73,12 @@ function drop(state, source, target) {
   const ids = list(dest);
   if (!ids || (!target.kind && (id === target.id || !ids.includes(target.id))))
     return false;
-  if (dest === "pins" && state.pinSort === "activity") {
-    if (ids.includes(id)) return false;
-    ids.push(id);
-    return true;
-  }
+  const mode = dest === "pins" ? state.pinSort : groups.find((g) => g.id === dest)?.sortMode;
+  if (mode === "activity" && ids.includes(id)) return false;
   if (old && old !== ids && dest !== "pins" && source.parent !== "pins")
     old.splice(old.indexOf(id), 1);
   if (ids.includes(id)) ids.splice(ids.indexOf(id), 1);
-  ids.splice(target.kind ? ids.length : ids.indexOf(target.id), 0, id);
+  ids.splice(target.kind || mode === "activity" ? ids.length : ids.indexOf(target.id), 0, id);
   return true;
 }
 module.exports.drop = drop;

@@ -55,10 +55,12 @@ test("pinned order independent of recency, groups act as shortcuts", () => {
     groups: [{ name: "개발", ids: [b, c] }],
     pins,
   });
-  assert.deepEqual(
-    result.map((s) => s.items.map((x) => x.id)),
-    [[b, c], [c, a], [b]],
-  );
+  assert.deepEqual(result.map((s) => s.name), ["즐겨찾기", "그룹", "최근 대화"]);
+  assert.equal(result[1].collapsed, false);
+  assert.equal(result[1].items[0].mode, "manual");
+  assert.deepEqual(result[0].items.map((x) => x.id), [c, a]);
+  assert.deepEqual(result[1].items[0].items.map((x) => x.id), [b, c]);
+  assert.deepEqual(result[2].items.map((x) => x.id), [b]);
   assert.deepEqual(toggle(pins, c), [a]);
 });
 test("pinned activity sort follows updates and leaves the saved order and other sections intact", () => {
@@ -67,20 +69,56 @@ test("pinned activity sort follows updates and leaves the saved order and other 
     { id: a, updated: 1 }, { id: "y", updated: 0 },
   ];
   const state = { groups: [{ id: "group", ids: [a, b] }], pins: [a, "hidden", c, b] };
-  const lists = (s) => sections(rows, s).map((g) => g.items.map((r) => r.id));
-  const manual = [[a, b], [a, c, b], ["x", "y"]];
-  assert.equal(sections(rows, state)[1].pinSort, "manual");
+  const lists = (s) => {
+    const [favorites, groups, recent] = sections(rows, s);
+    return [favorites, ...groups.items, recent].map((g) => g.items.map((r) => r.id));
+  };
+  const manual = [[a, c, b], [a, b], ["x", "y"]];
+  assert.equal(sections(rows, state)[0].mode, "manual");
   assert.deepEqual(lists(state), manual);
   state.pinSort = "activity";
   const restored = JSON.parse(JSON.stringify(state));
-  assert.deepEqual(lists(restored), [[a, b], [c, b, a], ["x", "y"]]);
+  assert.deepEqual(lists(restored), [[c, b, a], [a, b], ["x", "y"]]);
   rows[3].updated = 8;
-  assert.deepEqual(lists(restored)[1], [a, c, b]);
+  assert.deepEqual(lists(restored)[0], [a, c, b]);
   rows[2].updated = 12;
-  assert.deepEqual(lists(restored)[1], [c, a, b]);
+  assert.deepEqual(lists(restored)[0], [c, a, b]);
   restored.pinSort = "manual";
   assert.deepEqual(lists(restored), manual);
   assert.deepEqual(restored.pins, [a, "hidden", c, b]);
+});
+test("group sort is independent and the recent filter is reversible across overlapping groups", () => {
+  const rows = [c, b, a].map((id, i) => ({ id, updated: 3 - i }));
+  const state = { pins: [a], groupsCollapsed: true, hideGrouped: true, groups: [
+    { id: "g1", color: "green", ids: [a, "missing", b], sortMode: "activity" },
+    { id: "g2", ids: [a, b] },
+  ] };
+  const [, groups, recent] = sections(rows, state);
+  assert.equal(groups.collapsed, true);
+  assert.equal(groups.items[0].color, "green");
+  assert.deepEqual(groups.items.map((g) => g.items.map((r) => r.id)), [[b, a], [a, b]]);
+  assert.deepEqual(recent.items, [rows[0]]);
+  state.groups[1].ids.push(c);
+  assert.deepEqual(sections(rows, state)[2].items, []);
+  state.hideGrouped = false;
+  state.groups[0].sortMode = "manual";
+  const restored = sections(rows, state);
+  assert.deepEqual(restored[2].items, rows.slice(0, 2));
+  assert.deepEqual(restored[1].items[0].items.map((r) => r.id), [a, b]);
+  assert.deepEqual(state.groups[0].ids, [a, "missing", b]);
+});
+test("dropping in an activity-sorted group keeps manual positions and appends newcomers", () => {
+  const { drop } = require("./model");
+  const x = { id: "x", ids: [c] }, y = { id: "y", ids: [a, b], sortMode: "activity" };
+  const state = { groups: [x, y], pins: [c] };
+  const dest = { id: a, parent: "y" };
+  assert.equal(drop(state, { id: b, parent: "y" }, dest), false);
+  assert.ok(drop(state, { id: c, parent: "x" }, dest));
+  assert.deepEqual(y.ids, [a, b, c]);
+  assert.deepEqual(x.ids, []);
+  assert.deepEqual(state.pins, [c]);
+  assert.ok(drop(state, { id: "x", kind: "group" }, { id: "recent", kind: "recent" }));
+  assert.deepEqual(state.groups, [y, x]);
 });
 test("activity sort guards manual positions while allowing new pins, unpinning and group moves", () => {
   const { drop } = require("./model");

@@ -4,13 +4,19 @@ module.exports = function listClient() {
   const tree = document.getElementById("tree");
   const menu = document.getElementById("sort-menu");
   const toggled = new Set(api.getState()?.toggled || []);
-  let roots = [], selected, cursor, dragging, pending;
+  let roots = [], selected, cursor, dragging, pending, menuKey;
+  const triggers = new Map();
+  const star = "M8 1l2.1 4.4 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.3 2.3.8-4.9L1 6.1l4.9-.7z";
   const paths = {
     arrow: "M6 3l5 5-5 5",
     sort: "M4.5 14V2m-3 3 3-3 3 3M11.5 2v12m-3-3 3 3 3-3",
     comment: "M2 2h12v9H7l-4 3v-3H2z",
     folder: "M1 3h5l2 2h7v8H1z",
-    pinned: "M9 1l6 6-2 0-4 4v3L2 7h3l4-4zM6 10l-5 5",
+    "folder-library": "M1 4h5l2 2h7v8H1zM3 2h4l2 2h5",
+    "star-full": star,
+    "star-empty": star,
+    filter: "M1 2h14L9.5 8v5l-3 1V8z",
+    more: "M3 8h.1M8 8h.1M13 8h.1",
     history: "M2 7a6 6 0 1 1 1 5M1 3v4h4M8 4v4l3 2",
     bell: "M2 12h12l-2-3V6a4 4 0 0 0-8 0v3zM7 14h2",
     question: "M5 5a3 3 0 1 1 5 2L8 9v1M8 13v.5",
@@ -20,7 +26,6 @@ module.exports = function listClient() {
     "circle-filled": "M8 4a4 4 0 1 0 .01 0",
     hubot: "M2 5h12v8H2zM8 2v3M5 8v2M11 8v2",
     check: "M2 8l4 4 8-9",
-    unpin: "M2 2l12 12M7 4l3-3 5 5-3 3M4 7H2l7 7v-3M6 10l-5 5",
   };
   function icon(name, color) {
     const ns = "http://www.w3.org/2000/svg";
@@ -31,8 +36,8 @@ module.exports = function listClient() {
     svg.setAttribute("stroke", "currentColor");
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-width", "1.25");
-    svg.setAttribute("fill", name === "circle-filled" ? "currentColor" : "none");
+    svg.setAttribute("stroke-width", name === "more" ? "2.5" : "1.25");
+    svg.setAttribute("fill", ["circle-filled", "star-full"].includes(name) ? "currentColor" : "none");
     if (color) svg.style.color = "var(--vscode-" + color.replaceAll(".", "-") + ")";
     if (name === "sync~spin") svg.classList.add("spin");
     path.setAttribute("d", paths[name] || paths.comment);
@@ -47,17 +52,16 @@ module.exports = function listClient() {
   }
   const options = [...menu.querySelectorAll("button")];
   for (const option of options) {
-    option.prepend(icon("check"));
     option.addEventListener("click", () => {
       menu.hidePopover();
-      tree.querySelector(".pin-sort")?.focus({ preventScroll: true });
+      triggers.get(menuKey)?.focus({ preventScroll: true });
       if (option.getAttribute("aria-checked") !== "true")
-        api.postMessage({ type: "pinSort", key: "pins", mode: option.value });
+        api.postMessage({ type: "sectionMode", key: menuKey, mode: option.value });
     });
   }
   function positionMenu() {
     if (!menu.matches(":popover-open")) return;
-    const trigger = tree.querySelector(".pin-sort");
+    const trigger = triggers.get(menuKey);
     if (!trigger) return menu.hidePopover();
     const rect = trigger.getBoundingClientRect();
     const top = rect.bottom + menu.offsetHeight <= window.innerHeight
@@ -78,18 +82,37 @@ module.exports = function listClient() {
   });
   window.addEventListener("resize", positionMenu);
   window.addEventListener("scroll", () => menu.hidePopover());
-  function sortButton(mode) {
+  function sectionButton({ key, section, label, mode }) {
+    const recent = section === "recent";
+    const choices = recent
+      ? [["show", "그룹 대화 표시"], ["hide", "그룹 대화 숨기기"]]
+      : [["manual", "사용자 지정순"], ["activity", "최근 활동순"]];
+    const title = label + (recent ? " 표시 옵션" : " 정렬");
+    const current = choices.find(([value]) => mode === value)[1];
     const button = document.createElement("button");
-    button.className = "pin-sort";
+    triggers.set(key, button);
+    button.dataset.mode = mode;
+    button.className = "section-menu";
     button.popoverTargetElement = menu;
     button.setAttribute("aria-haspopup", "menu");
-    const label = mode === "activity" ? "최근 활동" : "사용자 지정";
-    button.title = "고정 대화 정렬 · " + label + "순\n" +
-      (mode === "activity" ? "직접 순서를 바꾸려면 사용자 지정순을 선택하세요." : "클릭하여 정렬 방식을 변경하세요.");
+    button.title = title + " · " + current +
+      (mode === "activity" ? "\n직접 순서를 바꾸려면 사용자 지정순을 선택하세요." : "");
     button.setAttribute("aria-label", button.title);
-    button.append(span("", label), icon("sort"));
-    for (const option of options)
-      option.setAttribute("aria-checked", String(option.value === mode));
+    if (mode === "hide") {
+      button.classList.add("filtered");
+      button.append(span("", "미분류만"), icon("filter"));
+    } else if (recent) button.append(icon("more"));
+    else button.append(span("", current.slice(0, -1)), icon("sort"));
+    button.addEventListener("click", () => {
+      menuKey = key;
+      menu.setAttribute("aria-label", title);
+      options.forEach((option, i) => {
+        const [value, text] = choices[i];
+        option.value = value;
+        option.replaceChildren(icon("check"), document.createTextNode(text));
+        option.setAttribute("aria-checked", String(value === mode));
+      });
+    });
     return button;
   }
   function select() {
@@ -109,11 +132,11 @@ module.exports = function listClient() {
   }
   function render() {
     const hadFocus = tree.contains(document.activeElement);
-    const sortFocused = document.activeElement?.classList.contains("pin-sort");
-    const auto = roots.some((entry) => entry.pinSort === "activity");
+    const triggerKey = document.activeElement?.closest(".section-menu")?.closest(".row").dataset.key;
+    triggers.clear();
     const scroll = document.documentElement.scrollTop;
     const fragment = document.createDocumentFragment();
-    function add(entry, level, parent) {
+    function add(entry, level, parent, auto = false) {
       const { key, label, section, children, thread } = entry;
       const group = !thread;
       const expanded = group !== toggled.has(key);
@@ -124,13 +147,13 @@ module.exports = function listClient() {
       if (thread) row.dataset.thread = thread;
       row.dataset.vscodeContext = JSON.stringify({
         webviewSection: section, shelfKey: key, preventDefaultContextMenuItems: true,
-        shelfAutoPins: parent === "pins" && auto,
+        shelfAutoOrder: auto,
       });
       row.setAttribute("role", "treeitem");
       row.setAttribute("aria-level", level + 1);
       row.tabIndex = -1;
       row.title = entry.hint || label;
-      if (parent === "pins" && auto)
+      if (auto)
         row.title += "\n최근 활동순 · 순서를 바꾸려면 사용자 지정순을 선택하세요.";
       row.style.setProperty("--level", level);
       const main = span("main");
@@ -143,14 +166,14 @@ module.exports = function listClient() {
       glyph.classList.add("icon");
       main.append(twist, glyph, span("title", label));
       if (entry.description) main.append(span("detail", entry.description));
-      if (entry.pinSort) main.append(sortButton(entry.pinSort));
+      if (entry.mode) main.append(sectionButton(entry));
       const editable = ["plain", "member", "fixed", "fixedMember"].includes(section);
       row.draggable = editable || section === "group";
       if (editable) {
         const actions = span("actions");
         const pinned = section === "fixed" || section === "fixedMember";
         for (const [action, title, shape] of [
-          [pinned ? "unpin" : "pin", pinned ? "고정 해제" : "상단 고정", pinned ? "unpin" : "pinned"],
+          [pinned ? "unpin" : "pin", pinned ? "즐겨찾기에서 제거" : "즐겨찾기에 추가", pinned ? "star-full" : "star-empty"],
           ["group", "그룹에 추가 또는 제외", "folder"],
         ]) {
           const button = document.createElement("button");
@@ -173,18 +196,23 @@ module.exports = function listClient() {
       }
       fragment.append(row);
       if (children && expanded)
-        for (const child of children) add(child, level + 1, key);
+        for (const child of children) add(child, level + 1, key, entry.mode === "activity");
     }
     for (const root of roots) add(root, 0);
     tree.replaceChildren(fragment);
     select();
     const current = [...tree.children].find((r) => r.dataset.key === cursor) || tree.firstElementChild;
     if (current) current.tabIndex = 0;
-    if (hadFocus) (sortFocused ? tree.querySelector(".pin-sort") : current)?.focus({ preventScroll: true });
+    if (hadFocus) (triggers.get(triggerKey) || current)?.focus({ preventScroll: true });
     document.documentElement.scrollTop = scroll;
     positionMenu();
   }
   function save() {
+    const groups = roots.find((r) => r.key === "groups");
+    if (groups && toggled.has("groups") !== groups.collapsed) {
+      groups.collapsed = toggled.has("groups");
+      api.postMessage({ type: "groupsCollapsed", key: "groups", collapsed: groups.collapsed });
+    }
     api.setState({ toggled: [...toggled] });
     render();
   }
@@ -197,7 +225,7 @@ module.exports = function listClient() {
   tree.addEventListener("click", (e) => {
     const row = e.target.closest(".row");
     if (!row) return;
-    if (e.target.closest(".pin-sort")) return;
+    if (e.target.closest(".section-menu")) return;
     focus(row);
     if (!row.dataset.thread || (row.hasAttribute("aria-expanded") && e.target.closest(".twist")))
       return toggle(row);
@@ -229,7 +257,7 @@ module.exports = function listClient() {
   });
   tree.addEventListener("dragstart", (e) => {
     const source = e.target.closest(".row");
-    if (!source?.draggable) return e.preventDefault();
+    if (!source?.draggable || e.target.closest("button")) return e.preventDefault();
     dragging = source.dataset.key;
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", "");
@@ -239,8 +267,8 @@ module.exports = function listClient() {
     e.preventDefault();
     tree.querySelector(".over")?.classList.remove("over");
     const target = e.target.closest(".row");
-    if (dragging.startsWith("pins/") && (target?.dataset.parent === "pins" || target?.dataset.key === "pins") &&
-        roots.some((entry) => entry.pinSort === "activity")) {
+    const dest = target?.dataset.thread ? target.dataset.parent : target?.dataset.key;
+    if (dragging.startsWith(dest + "/") && triggers.get(dest)?.dataset.mode === "activity") {
       e.dataTransfer.dropEffect = "none";
       return;
     }
@@ -262,6 +290,9 @@ module.exports = function listClient() {
   window.addEventListener("message", ({ data }) => {
     if (data.type === "rows") {
       roots = data.roots;
+      const groups = roots.find((r) => r.key === "groups");
+      if (groups?.collapsed) toggled.add("groups");
+      else toggled.delete("groups");
       selected = data.selected;
       document.getElementById("message").textContent = data.message || "";
       if (dragging) pending = true;
