@@ -42,6 +42,20 @@ function countdown(ms) {
         : "<1M";
   return " (" + text + ")";
 }
+function planLabel(data) {
+  // Prefer the current quota snapshot over the sign-in account's plan.
+  const type = [
+    data?.rateLimitsByLimitId?.codex?.planType,
+    data?.rateLimits?.planType,
+    data?.accountPlanType,
+  ].find((value) => typeof value === "string" && value && value !== "unknown");
+  switch (type) {
+    case "prolite": return "PRO 100";
+    case "pro": return "PRO 200";
+    case "promax": return "PRO 500";
+    default: return type?.toUpperCase() || "";
+  }
+}
 function summary(data, prefs, now, zone, includePlan = true) {
   const parts = quotas(data).map(
     (q) =>
@@ -65,8 +79,8 @@ function summary(data, prefs, now, zone, includePlan = true) {
       days > 0 ? "결제 D-" + days : days === 0 ? "오늘 결제" : "결제 확인",
     );
   }
-  const plan = data?.rateLimits?.planType?.toUpperCase();
-  if (!parts.length) return "사용량 및 갱신";
+  const plan = planLabel(data);
+  if (!parts.length) parts.push("사용량 및 갱신");
   if (plan && includePlan) parts.unshift(plan);
   return parts.join(" · ");
 }
@@ -265,7 +279,7 @@ function register(ctx, v, server, onSummary = () => {}) {
     // VS Code hides the description when collapsed. Only the title survives.
     view.title = view.visible ? "사용량 및 갱신" : title;
     if (!view.visible) return;
-    view.description = data?.rateLimits?.planType?.toUpperCase() || "";
+    view.description = planLabel(data);
     ready = false;
     view.webview.html = html(
       data,
@@ -333,8 +347,9 @@ function register(ctx, v, server, onSummary = () => {}) {
       prefs = scope ? store.get(scope, {}) : {};
       data = undefined;
       if (account.account?.type === "chatgpt") {
-        data = await client.limits().catch(() => undefined);
-        status = data
+        const limits = await client.limits().catch(() => undefined);
+        data = { ...limits, accountPlanType: account.account.planType };
+        status = limits
           ? "확인 " + stamp(Date.now(), zone()).slice(11) + " · " + zone()
           : "사용량 조회 실패 · 다시 시도하세요";
       } else status = "공식 Codex에서 ChatGPT로 로그인하세요.";

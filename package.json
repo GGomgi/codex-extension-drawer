@@ -3,7 +3,7 @@
   "displayName": "Codex 확장서랍",
   "publisher": "local-shelf",
   "description": "공식 Codex 편집기 탭을 정리하는 비공식 사이드바",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "engines": {
     "vscode": "^1.96.2"
   },

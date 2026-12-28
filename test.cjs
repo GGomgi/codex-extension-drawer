@@ -378,9 +378,21 @@ test("compact summary follows plan, limits, urgent coupon and billing date", () 
   };
   assert.equal(
     summary(snapshot, { date: "2027-01-10" }, now, zone),
-    "PRO · 주간 94% (1H) · 쿠폰 3! (2H) · 결제 D-7",
+    "PRO 200 · 주간 94% (1H) · 쿠폰 3! (2H) · 결제 D-7",
   );
   assert.equal(summary(undefined, {}, now, zone), "사용량 및 갱신");
+});
+test("plan numbers only apply to individual Pro tiers", () => {
+  for (const [planType, label] of [
+    ["prolite", "PRO 100"], ["pro", "PRO 200"], ["promax", "PRO 500"],
+    ["plus", "PLUS"], ["self_serve_business_prolite", "SELF_SERVE_BUSINESS_PROLITE"],
+    ["edu_pro", "EDU_PRO"], ["unknown", ""], [null, ""],
+  ]) {
+    const sample = { rateLimits: { ...data.rateLimits, planType } };
+    const usage = "주간 94% (1H)";
+    assert.equal(summary(sample, {}, now, zone), label ? label + " · " + usage : usage);
+    assert.equal(summary(sample, {}, now, zone, false), usage);
+  }
 });
 test("collapsed panel retains summary in the native title when descriptions disappear", async () => {
   let provider, changed, weekly;
@@ -411,7 +423,7 @@ test("collapsed panel retains summary in the native title when descriptions disa
     },
   };
   const client = {
-    account: async () => ({ userId: "fixture", account: { type: "chatgpt" } }),
+    account: async () => ({ userId: "fixture", account: { type: "chatgpt", planType: "pro" } }),
     limits: async () => ({
       ...data,
       rateLimits: { primary: { usedPercent: 7, windowDurationMins: 10080 } },
@@ -425,13 +437,15 @@ test("collapsed panel retains summary in the native title when descriptions disa
     await dashboard.refresh();
     assert.ok(panel.webview.options.enableCommandUris.includes("shelfKR.openUsage"));
     assert.equal(panel.title, "사용량 및 갱신");
+    assert.equal(panel.description, "PRO 200");
     panel.visible = false;
     changed();
-    assert.match(panel.title, /주간 93% · 쿠폰 3/);
+    assert.match(panel.title, /^PRO 200 · 주간 93% · 쿠폰 3/);
     assert.equal(weekly.left, 93);
     client.limits = async () => ({
       rateLimitsByLimitId: {
         codex: {
+          planType: "prolite",
           primary: { windowDurationMins: 300, usedPercent: 77 },
           secondary: { windowDurationMins: 10080, usedPercent: 24 },
         },
@@ -439,6 +453,12 @@ test("collapsed panel retains summary in the native title when descriptions disa
     });
     await dashboard.refresh();
     assert.equal(weekly.left, 76);
+    assert.match(panel.title, /^PRO 100 · /);
+    panel.visible = true;
+    changed();
+    assert.equal(panel.description, "PRO 100");
+    panel.visible = false;
+    changed();
     client.limits = async () => ({ rateLimits: {
       primary: { windowDurationMins: 300, usedPercent: 10 },
     } });
@@ -447,6 +467,9 @@ test("collapsed panel retains summary in the native title when descriptions disa
     panel.visible = true;
     changed();
     assert.equal(panel.title, "사용량 및 갱신");
+    client.account = async () => ({ account: null });
+    await dashboard.refresh();
+    assert.equal(panel.description, "");
   } finally {
     ctx.subscriptions.forEach((x) => x.dispose());
   }
