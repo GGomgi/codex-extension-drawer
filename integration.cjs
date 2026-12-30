@@ -185,6 +185,18 @@ exports.run = async () => {
 function probe(api) {
   const tree = document.getElementById("tree");
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "clickFavorite") {
+      const row = tree.querySelector('[data-key="' + data.key + '"]');
+      const button = row.querySelector('[data-action="pin"],[data-action="unpin"]');
+      const path = button.querySelector("path");
+      api.postMessage({
+        type: "favoriteAction", action: button.dataset.action, title: button.title,
+        label: button.getAttribute("aria-label"), fill: getComputedStyle(path).fill,
+        shape: path.getAttribute("d"),
+      });
+      button.click();
+      return;
+    }
     if (data.type === "favorites") {
       const stars = [...tree.querySelectorAll(".icon.favorite")].map((el) => {
         const row = el.closest(".row");
@@ -329,11 +341,24 @@ async function checkSections(api) {
   // The fixture files can all be indexed in the same second.
   const [oldest, newest] = api.list();
   oldest.updated = newest.updated - 60;
-  let report, stars;
+  let report, stars, action;
   const listener = web.onDidReceiveMessage((data) => {
     if (data.type === "sortReport") report = data;
     if (data.type === "favoriteReport") stars = data.stars;
+    if (data.type === "favoriteAction") action = data;
   });
+  async function clickFavorite(parent, pin) {
+    action = undefined;
+    await web.postMessage({ type: "clickFavorite", key: parent + "/" + newest.id });
+    const destination = (pin ? "pins/" : "recent/") + newest.id;
+    await until(() => action && api.listView.lookup(destination));
+    assert.equal(action.action, pin ? "pin" : "unpin");
+    assert.equal(action.title, pin ? "즐겨찾기에 추가" : "즐겨찾기에서 제거");
+    assert.equal(action.label, action.title);
+    assert.equal(action.fill, "none");
+    assert.deepEqual(ids("g1"), [oldest.id, newest.id]);
+    return action.shape;
+  }
   async function choose(mode, key = "pins") {
     const previous = section(key).mode;
     report = undefined;
@@ -362,6 +387,14 @@ async function checkSections(api) {
       assert.deepEqual(star.size, star.key === "pins" ? [14, 14] : [11, 11]);
     }
     console.log("SHELF_FAVORITES_OK");
+    const minus = await clickFavorite("g1", false);
+    assert.deepEqual(ids(), [oldest.id]);
+    const plus = await clickFavorite("recent", true);
+    assert.deepEqual(ids(), [oldest.id, newest.id]);
+    assert.notEqual(plus, minus);
+    assert.equal(await clickFavorite("pins", false), minus);
+    assert.equal(await clickFavorite("g1", true), plus);
+    console.log("SHELF_FAVORITE_ACTIONS_OK");
     await choose("activity", "g1");
     assert.deepEqual(ids("g1"), [newest.id, oldest.id]);
     assert.deepEqual(ids(), [oldest.id, newest.id]);

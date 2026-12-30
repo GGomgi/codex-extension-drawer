@@ -7,13 +7,16 @@ module.exports = function listClient() {
   let roots = [], selected, cursor, dragging, pending, menuKey;
   const triggers = new Map();
   const star = "M8 1l2.1 4.4 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.3 2.3.8-4.9L1 6.1l4.9-.7z";
+  // Leave the lower-right corner open for the action sign.
+  const starMinus = "M10.4 8.55 13.5 5.55 9 4.9 7 0.95 5 4.9 0.65 5.55 3.85 8.67 3.1 13.1 7 11 7.85 11.45 M9.8 12h5.4";
   const paths = {
     arrow: "M6 3l5 5-5 5",
     sort: "M4.5 14V2m-3 3 3-3 3 3M11.5 2v12m-3-3 3 3 3-3",
     comment: "M2 2h12v9H7l-4 3v-3H2z",
     folder: "M1 3h5l2 2h7v8H1z",
     "folder-library": "M1 4h5l2 2h7v8H1zM3 2h4l2 2h5",
-    "star-full": star,
+    "star-minus": starMinus,
+    "star-plus": starMinus + " M12.5 9.3v5.4",
     "star-empty": star,
     filter: "M1 2h14L9.5 8v5l-3 1V8z",
     more: "M3 8h.1M8 8h.1M13 8h.1",
@@ -37,7 +40,7 @@ module.exports = function listClient() {
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-width", name === "more" ? "2.5" : "1.25");
-    svg.setAttribute("fill", ["circle-filled", "star-full"].includes(name) ? "currentColor" : "none");
+    svg.setAttribute("fill", name === "circle-filled" ? "currentColor" : "none");
     if (color) svg.style.color = "var(--vscode-" + color.replaceAll(".", "-") + ")";
     if (name === "sync~spin") svg.classList.add("spin");
     path.setAttribute("d", paths[name] || paths.comment);
@@ -174,7 +177,7 @@ module.exports = function listClient() {
         const actions = span("actions");
         const pinned = section === "fixed" || section === "fixedMember";
         for (const [action, title, shape] of [
-          [pinned ? "unpin" : "pin", pinned ? "즐겨찾기에서 제거" : "즐겨찾기에 추가", pinned ? "star-full" : "star-empty"],
+          [pinned ? "unpin" : "pin", pinned ? "즐겨찾기에서 제거" : "즐겨찾기에 추가", pinned ? "star-minus" : "star-plus"],
           ["group", "그룹에 추가 또는 제외", "folder"],
         ]) {
           const button = document.createElement("button");
