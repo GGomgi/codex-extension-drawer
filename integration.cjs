@@ -185,6 +185,15 @@ exports.run = async () => {
 function probe(api) {
   const tree = document.getElementById("tree");
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "favorites") {
+      const stars = [...tree.querySelectorAll(".icon.favorite")].map((el) => {
+        const row = el.closest(".row");
+        const box = el.getBoundingClientRect();
+        return { key: row.dataset.key, size: [box.width, box.height], fill: getComputedStyle(el).fill };
+      });
+      api.postMessage({ type: "favoriteReport", stars });
+      return;
+    }
     if (data.type === "chooseSort") {
       const button = tree.querySelector('[data-key="' + data.key + '"] .section-menu');
       const menu = document.querySelector("#sort-menu");
@@ -320,9 +329,10 @@ async function checkSections(api) {
   // The fixture files can all be indexed in the same second.
   const [oldest, newest] = api.list();
   oldest.updated = newest.updated - 60;
-  let report;
+  let report, stars;
   const listener = web.onDidReceiveMessage((data) => {
     if (data.type === "sortReport") report = data;
+    if (data.type === "favoriteReport") stars = data.stars;
   });
   async function choose(mode, key = "pins") {
     const previous = section(key).mode;
@@ -343,6 +353,15 @@ async function checkSections(api) {
     await v.commands.executeCommand("shelfKR.pin", newest);
     assert.deepEqual(ids(), [oldest.id, newest.id]);
     assert.deepEqual(api.provider.getChildren().slice(-3).map((r) => r.id), ["pins", "groups", "recent"]);
+    await web.postMessage({ type: "favorites" });
+    await until(() => stars);
+    const expected = ["pins", ...["pins", "g1"].flatMap((key) => ids().map((id) => key + "/" + id))];
+    assert.deepEqual(stars.map((s) => s.key), expected);
+    for (const star of stars) {
+      assert.equal(star.fill, "none");
+      assert.deepEqual(star.size, star.key === "pins" ? [14, 14] : [11, 11]);
+    }
+    console.log("SHELF_FAVORITES_OK");
     await choose("activity", "g1");
     assert.deepEqual(ids("g1"), [newest.id, oldest.id]);
     assert.deepEqual(ids(), [oldest.id, newest.id]);

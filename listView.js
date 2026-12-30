@@ -62,6 +62,10 @@ body{padding:0;margin:0;color:var(--vscode-foreground);font:var(--vscode-font-si
 .row:focus .value{color:inherit}
 svg{width:16px;height:16px;flex:none;display:block}
 .icon{margin:0 5px 0 1px}
+/* Keep the 16px slot so changing from a star to a status icon never moves the title. */
+.icon.favorite{transform:scale(calc(14 / 16))}
+[data-thread] .icon.favorite{transform:scale(calc(11 / 16));stroke-width:1.5}
+[aria-selected=false] .icon.favorite{color:var(--vscode-descriptionForeground)}
 .twist{width:16px;flex:none}
 [aria-expanded=true] .twist svg{transform:rotate(90deg)}
 .spin{animation:spin 1.6s linear infinite}

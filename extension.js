@@ -245,7 +245,7 @@ function activate(ctx) {
             running: "sync~spin",
             group: "folder",
             groups: "folder-library",
-            pins: "star-full",
+            pins: "star-empty",
             recent: "history",
           }[r.kind],
           r.color ? new v.ThemeColor("charts." + r.color) : undefined,
@@ -261,7 +261,7 @@ function activate(ctx) {
           : pinned
             ? "fixed"
             : "plain";
-        item.iconPath = new v.ThemeIcon(pinned ? "star-full" : "comment");
+        item.iconPath = new v.ThemeIcon(pinned ? "star-empty" : "comment");
         item.tooltip = [
           r.name,
           r.cwd,

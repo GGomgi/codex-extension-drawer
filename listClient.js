@@ -164,6 +164,7 @@ module.exports = function listClient() {
       }
       const glyph = icon(entry.icon, entry.color);
       glyph.classList.add("icon");
+      if (entry.icon === "star-empty") glyph.classList.add("favorite");
       main.append(twist, glyph, span("title", label));
       if (entry.description) main.append(span("detail", entry.description));
       if (entry.mode) main.append(sectionButton(entry));
